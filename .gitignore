@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Local Data & Exports
+data/
+generated/*.png
+generated/*.svg
+generated/*.pdf
+generated/*.mmd
+generated/*.tex
+*.db
+*.sqlite3
+
+# Testing & IDE
+.pytest_cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.workspace_marker
+Gradient Blue Three-Part Spiral Logo.png
+
+# Legacy Streamlit UI (excluded; repo uses Flask + React/HTML/JS)
+.streamlit/
+components/
+pages/
+utils/state.py
+utils/styling.py
