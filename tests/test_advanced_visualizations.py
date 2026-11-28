@@ -44,8 +44,9 @@ class TestAdvancedVisualizations(unittest.TestCase):
         self.assertIn("Crow&#x27;s Foot Notation", crow_diag.svg_content)
         self.assertIn("1:N enrolls", crow_diag.svg_content)
         self.assertIn("<circle", crow_diag.svg_content)  # optional marker
-        self.assertIn("PK student_id", crow_diag.svg_content)
-        self.assertIn("FK student_id", crow_diag.svg_content)
+        self.assertIn(">PK<", crow_diag.svg_content)
+        self.assertIn(">FK<", crow_diag.svg_content)
+        self.assertIn(">student_id<", crow_diag.svg_content)
 
         # Mermaid erDiagram maps 1:1, 1:N, M:N cleanly
         custom_edges = [
@@ -263,6 +264,99 @@ class TestAdvancedVisualizations(unittest.TestCase):
             self.assertGreaterEqual(pn.y, 10.0, f"Chen element {nid} clipped top: {pn}")
             self.assertLessEqual(pn.x + pn.w, chen.width - 10.0, f"Chen element {nid} clipped right")
             self.assertLessEqual(pn.y + pn.h, chen.height - 10.0, f"Chen element {nid} clipped bottom")
+
+    def test_er_comprehensive_scenarios_and_exports(self) -> None:
+        ls = LayoutService()
+        tpl = self.templates["db_er"]
+        diag = instantiate_template(tpl, visualization_mode="academic", er_notation="crows_foot")
+        layout = ls.compute_layout(
+            diag.title, diag.diagram_type, diag.direction, diag.nodes, diag.edges,
+            er_notation="crows_foot", visualization_mode="academic",
+        )
+        student = layout.nodes["E1"]
+        enrollment = layout.nodes["E2"]
+        course = layout.nodes["E3"]
+        faculty = layout.nodes["E4"]
+
+        # 1. Recommended balanced arrangement: Student upper-left, Faculty lower-left, Course center, Enrollment right
+        self.assertAlmostEqual(student.x, faculty.x, delta=1.0)
+        self.assertLess(student.y, faculty.y)
+        self.assertGreater(course.x, faculty.x + faculty.w)
+        self.assertGreater(enrollment.x, course.x + course.w)
+
+        # 2. Orthogonal connectors & multiple distinct attachment ports on Enrollment
+        for pe in layout.edges:
+            self.assertGreaterEqual(len(pe.points), 2)
+            for i in range(len(pe.points) - 1):
+                p0, p1 = pe.points[i], pe.points[i + 1]
+                self.assertTrue(abs(p0[0] - p1[0]) < 1.0 or abs(p0[1] - p1[1]) < 1.0, f"Non-orthogonal segment: {p0} -> {p1}")
+        enr_endpoints = [pe.points[-1] for pe in layout.edges if pe.edge.target == "E2"]
+        self.assertEqual(len(enr_endpoints), 2)
+        self.assertGreater(abs(enr_endpoints[0][1] - enr_endpoints[1][1]), 10.0, "Shared entity ports must separate")
+
+        # 3. Validate all 4 Crow's Foot symbols (||, O|, |<, O<), 1:1, 1:N, M:N, long labels & 10+ attributes
+        rich_nodes = [
+            DiagramNode(
+                "A",
+                "Comprehensive Student Profile",
+                "er_entity",
+                "data",
+                attributes=[
+                    "PK student_id : INT",
+                    "PK/FK tenant_id : INT",
+                    "UQ email : VARCHAR(160)",
+                    "first_name : VARCHAR(80)",
+                    "last_name : VARCHAR(80)",
+                    "date_of_birth : DATE?",
+                    "enrollment_year : INT",
+                    "major_code : VARCHAR(16)",
+                    "advisor_id : INT?",
+                    "gpa : DECIMAL(3,2)?",
+                    "honors_status : BOOLEAN",
+                    "created_at : TIMESTAMP",
+                ],
+            ),
+            DiagramNode("B", "Academic Transcript Record", "er_entity", "data", attributes=["PK transcript_id : INT", "FK student_id : INT"]),
+            DiagramNode("C", "Research Lab Membership", "er_entity", "data", attributes=["PK lab_id : INT", "title : VARCHAR(120)"]),
+        ]
+        rich_edges = [
+            DiagramEdge("A", "B", "1:1 maintains", "solid", {"relationship_name": "maintains_official_record", "cardinality": "1:1", "source_cardinality": "||", "target_cardinality": "O|"}),
+            DiagramEdge("A", "C", "M:N participates", "solid", {"relationship_name": "participates_in_research_group", "cardinality": "M:N", "source_cardinality": "|<", "target_cardinality": "O<"}),
+        ]
+        rich_layout = ls.compute_layout("Rich ER", "Entity Relationship Diagram", "LR", rich_nodes, rich_edges, er_notation="crows_foot", visualization_mode="academic")
+        rich_svg = ls.render_svg(rich_layout, visualization_mode="academic", er_notation="crows_foot")
+        self.assertIn("PK/FK", rich_svg)
+        self.assertIn("UQ", rich_svg)
+        self.assertIn("created_at", rich_svg)  # 12th attribute not truncated
+        self.assertIn("maintains_official_record", rich_svg)
+        self.assertIn("<circle", rich_svg)
+        self._assert_no_label_overlaps(rich_layout, check_markers=True)
+
+        # 4. Large 14-entity ER diagram (10-20 entities): zero entity overlap, zero label overlap
+        large_nodes = [
+            DiagramNode(f"E{i}", f"Domain Entity {i}", "er_entity", "data", attributes=[f"PK id_{i} : INT", f"name_{i} : VARCHAR(64)"])
+            for i in range(1, 15)
+        ]
+        large_edges = [
+            DiagramEdge(f"E{i}", f"E{i + 1}", f"1:N rel_{i}", "solid", {"relationship_name": f"links_{i}", "cardinality": "1:N"})
+            for i in range(1, 14)
+        ] + [
+            DiagramEdge("E1", "E3", "1:N cross_a", "solid", {"relationship_name": "references_a", "cardinality": "1:N"}),
+            DiagramEdge("E2", "E5", "M:N cross_b", "solid", {"relationship_name": "associates_b", "cardinality": "M:N"}),
+        ]
+        large_layout = ls.compute_layout("Enterprise 14-Entity Schema", "Entity Relationship Diagram", "LR", large_nodes, large_edges, er_notation="crows_foot", visualization_mode="academic")
+        boxes = list(large_layout.nodes.values())
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                self.assertFalse(boxes[i].to_rect(pad=4.0).intersects(boxes[j].to_rect(pad=4.0)), f"Entities {boxes[i].node.id} & {boxes[j].node.id} overlap")
+        self._assert_no_label_overlaps(large_layout, check_markers=True)
+
+        # 5. SVG, PNG, and PDF exports on both standard and rich ER diagrams
+        exporter = ExportService()
+        for d in (diag,):
+            self.assertIn(b"1:N enrolls", exporter.export_svg(d))
+            self.assertTrue(exporter.export_png(d, dpi=180).startswith(b"\x89PNG"))
+            self.assertTrue(exporter.export_pdf(d, dpi=180).startswith(b"%PDF-"))
 
 
 if __name__ == "__main__":

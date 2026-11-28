@@ -186,12 +186,22 @@ class ExportService:
                     draw.line([(x0, y0), (x1, y1)], fill=edge_color, width=stroke_w)
 
             if layout.is_er and layout.er_notation == "crows_foot":
-                src_mult = str(e_meta.get("source_multiplicity", "1"))
-                tgt_mult = str(e_meta.get("target_multiplicity", "N"))
-                src_opt = bool(e_meta.get("source_optional", False))
-                tgt_opt = bool(e_meta.get("target_optional", False))
-                self._draw_crows_foot_marker(draw, pts[0], pts[1], src_mult, src_opt, edge_color, scale)
-                self._draw_crows_foot_marker(draw, pts[-1], pts[-2], tgt_mult, tgt_opt, edge_color, scale)
+                card = str(e_meta.get("cardinality") or "1:N").upper()
+                src_part = str(e_meta.get("source_participation") or "mandatory").lower()
+                dst_part = str(e_meta.get("target_participation") or "optional").lower()
+                src_many, src_opt = self.layout_service._parse_crows_foot_endpoint(
+                    e_meta.get("source_cardinality"),
+                    card.startswith("M") or card.startswith("N"),
+                    src_part == "optional",
+                )
+                dst_many, dst_opt = self.layout_service._parse_crows_foot_endpoint(
+                    e_meta.get("target_cardinality"),
+                    card.endswith("N") or card.endswith("M"),
+                    dst_part == "optional",
+                )
+                bg_rgba = self._hex_to_rgba(theme["bg"], 255)
+                self._draw_crows_foot_marker(draw, pts[0], pts[1], src_many, src_opt, edge_color, bg_rgba, scale)
+                self._draw_crows_foot_marker(draw, pts[-1], pts[-2], dst_many, dst_opt, edge_color, bg_rgba, scale)
             elif not (layout.is_er and layout.er_notation == "chen"):
                 self._draw_arrowhead(draw, pts[-2], pts[-1], edge_color, size=8.5 * scale)
                 if pe.edge.style == "bidirectional":
@@ -245,9 +255,10 @@ class ExportService:
         draw: ImageDraw.ImageDraw,
         endpoint: tuple[float, float],
         toward: tuple[float, float],
-        multiplicity: str,
+        is_many: bool,
         optional: bool,
         color: tuple[int, int, int, int],
+        bg_rgba: tuple[int, int, int, int],
         scale: float,
     ) -> None:
         import math
@@ -257,33 +268,29 @@ class ExportService:
         dist = max(1e-6, math.hypot(dx, dy))
         ux, uy = dx / dist, dy / dist
         nx, ny = -uy, ux
-        w = max(1, int(1.8 * scale))
-        is_many = multiplicity.upper() in {"N", "M", "MANY", "*"}
-        s6, s10, s14, s18 = 6.0 * scale, 10.0 * scale, 14.0 * scale, 18.0 * scale
+        w = max(1, int(2.0 * scale))
+        s75 = 7.5 * scale
 
         if is_many:
-            apex = (endpoint[0] + ux * s14, endpoint[1] + uy * s14)
-            draw.line([apex, (endpoint[0] + nx * s6, endpoint[1] + ny * s6)], fill=color, width=w)
-            draw.line([apex, (endpoint[0] - nx * s6, endpoint[1] - ny * s6)], fill=color, width=w)
-            draw.line([apex, endpoint], fill=color, width=w)
+            base = (endpoint[0] + ux * 13.0 * scale, endpoint[1] + uy * 13.0 * scale)
+            tip_off = 1.5 * scale
+            draw.line([base, (endpoint[0] + ux * tip_off + nx * s75, endpoint[1] + uy * tip_off + ny * s75)], fill=color, width=w)
+            draw.line([base, (endpoint[0] + ux * tip_off - nx * s75, endpoint[1] + uy * tip_off - ny * s75)], fill=color, width=w)
         else:
-            p1 = (endpoint[0] + ux * s10 + nx * s6, endpoint[1] + uy * s10 + ny * s6)
-            p2 = (endpoint[0] + ux * s10 - nx * s6, endpoint[1] + uy * s10 - ny * s6)
-            draw.line([p1, p2], fill=color, width=w)
+            b1 = (endpoint[0] + ux * 8.0 * scale, endpoint[1] + uy * 8.0 * scale)
+            draw.line([(b1[0] + nx * s75, b1[1] + ny * s75), (b1[0] - nx * s75, b1[1] - ny * s75)], fill=color, width=w)
 
         if optional:
-            cx = endpoint[0] + ux * s18
-            cy = endpoint[1] + uy * s18
-            r = 3.5 * scale
-            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 255), outline=color, width=w)
-        elif not is_many:
-            cx = endpoint[0] + ux * s14
-            cy = endpoint[1] + uy * s14
-            draw.line(
-                [(cx + nx * 5.0 * scale, cy + ny * 5.0 * scale), (cx - nx * 5.0 * scale, cy - ny * 5.0 * scale)],
-                fill=color,
-                width=w,
-            )
+            oc_dist = (19.5 if is_many else 18.0) * scale
+            cx = endpoint[0] + ux * oc_dist
+            cy = endpoint[1] + uy * oc_dist
+            r = 4.5 * scale
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=bg_rgba, outline=color, width=w)
+        else:
+            b2_dist = (17.0 if is_many else 14.5) * scale
+            cx = endpoint[0] + ux * b2_dist
+            cy = endpoint[1] + uy * b2_dist
+            draw.line([(cx + nx * s75, cy + ny * s75), (cx - nx * s75, cy - ny * s75)], fill=color, width=w)
 
     def _draw_node(
         self,
@@ -332,21 +339,40 @@ class ExportService:
             if meta.get("is_pk"):
                 draw.line([(cx - tw / 2, cy + th / 2 + 2), (cx + tw / 2, cy + th / 2 + 2)], fill=text_col, width=max(1, int(scale)))
         elif n.shape in {"er_entity", "class_box"}:
-            hh = 30.0 * scale
+            hh = 38.0 * scale
             draw.rounded_rectangle([x, y, x + w, y + h], radius=8 * scale, fill=self._hex_to_rgba(theme["bg"]), outline=stroke, width=sw)
             draw.rounded_rectangle([x, y, x + w, y + hh], radius=8 * scale, fill=fill, outline=stroke, width=sw)
+            draw.rectangle([x, y + hh - 8 * scale, x + w, y + hh], fill=fill, outline=stroke, width=max(1, int(scale)))
             bbox = draw.textbbox((0, 0), n.label, font=font_node)
             draw.text((cx - (bbox[2] - bbox[0]) / 2, y + hh / 2 - (bbox[3] - bbox[1]) / 2), n.label, fill=text_col, font=font_node)
-            cy_txt = y + hh + 8 * scale
-            for attr in n.attributes[:5]:
-                draw.text((x + 10 * scale, cy_txt), attr, fill=muted_col, font=font_small)
-                cy_txt += 18 * scale
-            if n.methods:
-                draw.line([(x, cy_txt - 2 * scale), (x + w, cy_txt - 2 * scale)], fill=border_col, width=max(1, int(scale)))
-                cy_txt += 4 * scale
-                for meth in n.methods[:4]:
-                    draw.text((x + 10 * scale, cy_txt), meth, fill=text_col, font=font_small)
-                    cy_txt += 18 * scale
+            if n.shape == "er_entity":
+                rows = self.layout_service._extract_er_rows(n)
+                cy_txt = y + hh + 9 * scale
+                accent_col = self._hex_to_rgba(theme["accent"])
+                for row in rows:
+                    badges: list[str] = list(row["badges"])  # type: ignore[arg-type]
+                    badge_prefix = f"[{'/'.join(badges)}] " if badges else ""
+                    has_pk = any("PK" in b for b in badges)
+                    has_fk = any("FK" in b for b in badges)
+                    row_col = stroke if has_pk else (accent_col if has_fk else text_col)
+                    row_lbl = f"{badge_prefix}{row['name']}"
+                    draw.text((x + 11 * scale, cy_txt), row_lbl, fill=row_col, font=font_small)
+                    if row["data_type"]:
+                        dt_txt = f"{row['data_type']}{' · NULL' if row['nullable'] else ''}"
+                        dt_bbox = draw.textbbox((0, 0), dt_txt, font=font_small)
+                        draw.text((x + w - 11 * scale - (dt_bbox[2] - dt_bbox[0]), cy_txt), dt_txt, fill=muted_col, font=font_small)
+                    cy_txt += 22 * scale
+            else:
+                cy_txt = y + hh + 8 * scale
+                for attr in n.attributes:
+                    draw.text((x + 10 * scale, cy_txt), attr, fill=muted_col, font=font_small)
+                    cy_txt += 19 * scale
+                if n.methods:
+                    draw.line([(x, cy_txt - 2 * scale), (x + w, cy_txt - 2 * scale)], fill=border_col, width=max(1, int(scale)))
+                    cy_txt += 4 * scale
+                    for meth in n.methods[:4]:
+                        draw.text((x + 10 * scale, cy_txt), meth, fill=text_col, font=font_small)
+                        cy_txt += 19 * scale
         elif n.shape == "diamond" or n.role == "decision":
             poly = [(cx, y), (x + w, cy), (cx, y + h), (x, cy)]
             draw.polygon(poly, fill=fill, outline=stroke, width=sw)

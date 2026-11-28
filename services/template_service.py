@@ -217,10 +217,10 @@ TEMPLATES: list[DiagramTemplate] = [
                 metadata={
                     "weak": False,
                     "attributes_meta": [
-                        {"name": "student_id", "kind": "pk"},
-                        {"name": "full_name", "kind": "normal"},
-                        {"name": "email", "kind": "multivalued"},
-                        {"name": "gpa", "kind": "derived"},
+                        {"name": "student_id", "kind": "pk", "data_type": "INT", "nullable": False, "description": "Unique student identifier"},
+                        {"name": "full_name", "kind": "normal", "data_type": "VARCHAR(120)", "nullable": False, "description": "Student legal full name"},
+                        {"name": "email", "kind": "multivalued", "unique": True, "data_type": "VARCHAR(160)", "nullable": False, "description": "University email address"},
+                        {"name": "gpa", "kind": "derived", "data_type": "DECIMAL(3,2)", "nullable": True, "description": "Derived cumulative grade point average"},
                     ],
                 },
             ),
@@ -234,10 +234,10 @@ TEMPLATES: list[DiagramTemplate] = [
                 metadata={
                     "weak": True,
                     "attributes_meta": [
-                        {"name": "enrollment_id", "kind": "pk"},
-                        {"name": "student_id", "kind": "fk"},
-                        {"name": "course_id", "kind": "fk"},
-                        {"name": "grade", "kind": "normal"},
+                        {"name": "enrollment_id", "kind": "pk", "data_type": "INT", "nullable": False, "description": "Unique enrollment record ID"},
+                        {"name": "student_id", "kind": "fk", "data_type": "INT", "nullable": False, "description": "Foreign key referencing Student(student_id)"},
+                        {"name": "course_id", "kind": "fk", "data_type": "INT", "nullable": False, "description": "Foreign key referencing Course(course_id)"},
+                        {"name": "grade", "kind": "normal", "data_type": "CHAR(2)", "nullable": True, "description": "Final letter grade awarded"},
                     ],
                 },
             ),
@@ -251,10 +251,10 @@ TEMPLATES: list[DiagramTemplate] = [
                 metadata={
                     "weak": False,
                     "attributes_meta": [
-                        {"name": "course_id", "kind": "pk"},
-                        {"name": "title", "kind": "normal"},
-                        {"name": "credits", "kind": "normal"},
-                        {"name": "faculty_id", "kind": "fk"},
+                        {"name": "course_id", "kind": "pk", "data_type": "INT", "nullable": False, "description": "Unique course catalog identifier"},
+                        {"name": "title", "kind": "normal", "data_type": "VARCHAR(140)", "nullable": False, "description": "Official course title"},
+                        {"name": "credits", "kind": "normal", "data_type": "TINYINT", "nullable": False, "description": "Credit hours"},
+                        {"name": "faculty_id", "kind": "fk", "data_type": "INT", "nullable": False, "description": "Foreign key referencing Faculty(faculty_id)"},
                     ],
                 },
             ),
@@ -268,9 +268,9 @@ TEMPLATES: list[DiagramTemplate] = [
                 metadata={
                     "weak": False,
                     "attributes_meta": [
-                        {"name": "faculty_id", "kind": "pk"},
-                        {"name": "name", "kind": "normal"},
-                        {"name": "department", "kind": "normal"},
+                        {"name": "faculty_id", "kind": "pk", "data_type": "INT", "nullable": False, "description": "Unique faculty member ID"},
+                        {"name": "name", "kind": "normal", "data_type": "VARCHAR(120)", "nullable": False, "description": "Instructor full name"},
+                        {"name": "department", "kind": "normal", "data_type": "VARCHAR(80)", "nullable": False, "description": "Academic department"},
                     ],
                 },
             ),

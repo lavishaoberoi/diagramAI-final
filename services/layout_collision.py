@@ -109,13 +109,14 @@ def resolve_edge_labels(
         if not lbl_text or len(pts) < 2:
             continue
 
+        lbl_font = 11.5 if is_crows_foot else 11.0
         candidates = _generate_label_candidates(pts, pe.label_pos, is_crows_foot)
         best_pos = candidates[0]
         best_score = float("inf")
-        best_rect = measure_label_rect(lbl_text, best_pos[0], best_pos[1])
+        best_rect = measure_label_rect(lbl_text, best_pos[0], best_pos[1], font_size=lbl_font)
 
         for cand_order, (cx, cy) in enumerate(candidates):
-            rect = measure_label_rect(lbl_text, cx, cy)
+            rect = measure_label_rect(lbl_text, cx, cy, font_size=lbl_font)
             score = cand_order * 0.5  # Slight preference for earlier/closer candidates
 
             if rect.x0 < min_left_x:
@@ -181,7 +182,7 @@ def _generate_label_candidates(
         nx, ny = -nx, -ny
 
     mx, my = (p0[0] + p1[0]) / 2.0, (p0[1] + p1[1]) / 2.0
-    base_off = 24.0 if is_crows_foot else 20.0
+    base_off = 22.0 if is_crows_foot else 20.0
 
     candidates: list[tuple[float, float]] = []
     # 1. Clean perpendicular offsets around midpoint (never sitting on top of the line)
@@ -189,15 +190,24 @@ def _generate_label_candidates(
         off = base_off * mult
         candidates.append((mx + nx * off, my + ny * off))
 
-    # 2. Shifted along the segment (35% / 65%) with perpendicular offsets for dense branching
-    for t in (0.35, 0.65, 0.25, 0.75):
+    # 2. Shifted along the segment (35% / 65%) and corridor nudges for long labels or tight vertical spans
+    for t in (0.35, 0.65, 0.22, 0.78):
         sx = p0[0] + dx * t
         sy = p0[1] + dy * t
         for mult in (1.1, -1.1, 2.0, -2.0, 3.0, -3.0):
             off = base_off * mult
             candidates.append((sx + nx * off, sy + ny * off))
 
-    # 3. Initial hint fallback
+    # 3. Secondary segments + diagonal corridor nudges if primary segment is near a node/marker
+    for i in range(len(pts) - 1):
+        sp0, sp1 = pts[i], pts[i + 1]
+        if math.hypot(sp1[0] - sp0[0], sp1[1] - sp0[1]) < 36.0:
+            continue
+        smx, smy = (sp0[0] + sp1[0]) / 2.0, (sp0[1] + sp1[1]) / 2.0
+        for dx_n, dy_n in ((0, -26), (0, 26), (48, -24), (-48, -24), (48, 24), (-48, 24), (82, 0), (-82, 0)):
+            candidates.append((smx + dx_n, smy + dy_n))
+
+    # 4. Initial hint fallback
     candidates.append(initial_pos)
     return candidates
 

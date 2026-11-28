@@ -504,8 +504,8 @@ class LayoutService:
         has_branches = any(len(adj.get(nid, [])) >= 2 for nid in node_map)
 
         if is_er:
-            gap_x = max(172.0, min(260.0, max_lbl_w + 84.0))
-            gap_y = 104.0
+            gap_x = max(210.0, min(360.0, max_lbl_w + 116.0))
+            gap_y = max(118.0, 96.0 + (24.0 if is_crows_foot else 0.0))
         else:
             gap_x = max(124.0 if has_branches else 104.0, min(240.0, max_lbl_w * 0.72 + 72.0))
             gap_y = max(112.0 if has_branches else 92.0, 96.0 + (26.0 if has_branches else 0.0))
@@ -513,7 +513,10 @@ class LayoutService:
         positioned: dict[str, PositionedNode] = {}
 
         if is_horizontal:
-            max_cols_per_row = 5 if len(ordered_layers) > 6 else max(1, len(ordered_layers))
+            max_cols_per_row = (
+                4 if (is_er and len(ordered_layers) > 4)
+                else (5 if len(ordered_layers) > 6 else max(1, len(ordered_layers)))
+            )
             layer_chunks = [ordered_layers[i : i + max_cols_per_row] for i in range(0, len(ordered_layers), max_cols_per_row)]
             cur_y = top_y
             max_right = 680.0
@@ -526,15 +529,52 @@ class LayoutService:
                 cur_x = margin_x
                 ordered_chunk = list(reversed(chunk)) if direction == "RL" else chunk
                 widths_iter = list(reversed(col_widths)) if direction == "RL" else col_widths
-                for l_idx, col_w in zip(ordered_chunk, widths_iter):
-                    col_nodes = by_layer[l_idx]
+                for c_idx, (l_idx, col_w) in enumerate(zip(ordered_chunk, widths_iter)):
+                    col_nodes = list(by_layer[l_idx])
+                    # Barycenter sort against already-positioned neighbors to minimize edge crossings
+                    if c_idx > 0 and len(col_nodes) > 1:
+                        def _bary_y(nd: DiagramNode) -> float:
+                            nbrs = [
+                                positioned[e.source].cy if e.target == nd.id else positioned[e.target].cy
+                                for e in edges
+                                if (e.target == nd.id and e.source in positioned)
+                                or (e.source == nd.id and e.target in positioned)
+                            ]
+                            return sum(nbrs) / len(nbrs) if nbrs else 0.0
+
+                        col_nodes.sort(key=_bary_y)
+
                     total_col_h = sum(dims[n.id][1] for n in col_nodes) + max(0, len(col_nodes) - 1) * gap_y
-                    y_offset = cur_y + (chunk_h - total_col_h) / 2.0
-                    for n in col_nodes:
-                        nw, nh = dims[n.id]
-                        nx = cur_x + (col_w - nw) / 2.0
-                        positioned[n.id] = PositionedNode(node=n, x=nx, y=y_offset, w=nw, h=nh)
-                        y_offset += nh + gap_y
+                    # For ER diagrams, align sparse columns toward connected neighbor barycenters
+                    if is_er and c_idx > 0 and total_col_h < chunk_h - 10.0:
+                        desired_ys: list[tuple[DiagramNode, float, float, float]] = []
+                        for n in col_nodes:
+                            nw = col_w if is_er else dims[n.id][0]
+                            nh = dims[n.id][1]
+                            nbr_ys = [
+                                positioned[e.source].cy if e.target == n.id else positioned[e.target].cy
+                                for e in edges
+                                if (e.target == n.id and e.source in positioned)
+                                or (e.source == n.id and e.target in positioned)
+                            ]
+                            target_cy = (sum(nbr_ys) / len(nbr_ys)) if nbr_ys else (cur_y + chunk_h / 2.0)
+                            ny = max(cur_y, min(cur_y + chunk_h - nh, target_cy - nh / 2.0))
+                            desired_ys.append((n, nw, nh, ny))
+                        desired_ys.sort(key=lambda item: item[3])
+                        prev_bottom = cur_y - gap_y
+                        for n, nw, nh, ny in desired_ys:
+                            ny = max(ny, prev_bottom + gap_y)
+                            ny = min(ny, cur_y + chunk_h - nh)
+                            positioned[n.id] = PositionedNode(node=n, x=cur_x, y=ny, w=nw, h=nh)
+                            prev_bottom = ny + nh
+                    else:
+                        y_offset = cur_y + (chunk_h - total_col_h) / 2.0
+                        for n in col_nodes:
+                            nw = col_w if is_er else dims[n.id][0]
+                            nh = dims[n.id][1]
+                            nx = cur_x if is_er else cur_x + (col_w - nw) / 2.0
+                            positioned[n.id] = PositionedNode(node=n, x=nx, y=y_offset, w=nw, h=nh)
+                            y_offset += nh + gap_y
                     cur_x += col_w + gap_x
                 max_right = max(max_right, cur_x - gap_x + margin_x)
                 cur_y += chunk_h + gap_y * 1.25
@@ -583,16 +623,29 @@ class LayoutService:
             out_slot = out_list.index(idx) if idx in out_list else 0
             in_slot = in_list.index(idx) if idx in in_list else 0
 
-            pts, lbl_pt, ctype = self._route_edge_smart(
-                sp,
-                tp,
-                idx,
-                e,
-                all_boxes,
-                out_slot=out_slot,
-                out_total=len(out_list),
-                in_slot=in_slot,
-                in_total=len(in_list),
+            pts, lbl_pt, ctype = (
+                self._route_er_edge_orthogonal(
+                    sp,
+                    tp,
+                    idx,
+                    all_boxes,
+                    out_slot=out_slot,
+                    out_total=len(out_list),
+                    in_slot=in_slot,
+                    in_total=len(in_list),
+                )
+                if is_er
+                else self._route_edge_smart(
+                    sp,
+                    tp,
+                    idx,
+                    e,
+                    all_boxes,
+                    out_slot=out_slot,
+                    out_total=len(out_list),
+                    in_slot=in_slot,
+                    in_total=len(in_list),
+                )
             )
             pos_edges.append(PositionedEdge(edge=e, points=pts, label_pos=lbl_pt, curve_type=ctype))
 
@@ -634,15 +687,103 @@ class LayoutService:
         return edge.label or ""
 
     @staticmethod
-    def _measure_node(node: DiagramNode) -> tuple[float, float]:
+    def _extract_er_rows(node: DiagramNode) -> list[dict[str, object]]:
+        """Normalize structured ER attributes from metadata or string list."""
+        meta_list = (node.metadata or {}).get("attributes_meta")
+        rows: list[dict[str, object]] = []
+        if meta_list:
+            for item in meta_list:
+                kind = str(item.get("kind") or "normal").lower()
+                is_pk = kind in {"pk", "pk/fk", "pk_fk"} or bool(item.get("is_pk"))
+                is_fk = kind in {"fk", "pk/fk", "pk_fk"} or bool(item.get("is_fk"))
+                badges: list[str] = []
+                if is_pk and is_fk:
+                    badges.append("PK/FK")
+                elif is_pk:
+                    badges.append("PK")
+                elif is_fk:
+                    badges.append("FK")
+                if item.get("unique") or kind == "unique":
+                    badges.append("UQ")
+                rows.append(
+                    {
+                        "badges": badges,
+                        "name": str(item.get("name") or "attr"),
+                        "data_type": str(item.get("data_type") or ""),
+                        "nullable": bool(item.get("nullable", False)),
+                        "kind": kind,
+                        "description": str(item.get("description") or ""),
+                    }
+                )
+            return rows
+
+        for raw in node.attributes:
+            txt = raw.strip()
+            upper = txt.upper()
+            badges = []
+            rest = txt
+            if upper.startswith("PK/FK ") or upper.startswith("PK,FK "):
+                badges.append("PK/FK")
+                rest = txt[6:].strip()
+                kind = "pk/fk"
+            elif upper.startswith("PK "):
+                badges.append("PK")
+                rest = txt[3:].strip()
+                kind = "pk"
+            elif upper.startswith("FK "):
+                badges.append("FK")
+                rest = txt[3:].strip()
+                kind = "fk"
+            elif upper.startswith("UQ "):
+                badges.append("UQ")
+                rest = txt[3:].strip()
+                kind = "unique"
+            else:
+                kind = "normal"
+
+            nullable = False
+            if rest.endswith("?"):
+                nullable = True
+                rest = rest[:-1].strip()
+            if ":" in rest:
+                name_part, dtype_part = rest.split(":", 1)
+                name_str, dtype_str = name_part.strip(), dtype_part.strip()
+            else:
+                name_str, dtype_str = rest, ""
+            rows.append(
+                {
+                    "badges": badges,
+                    "name": name_str,
+                    "data_type": dtype_str,
+                    "nullable": nullable,
+                    "kind": kind,
+                    "description": "",
+                }
+            )
+        return rows
+
+    @classmethod
+    def _measure_node(cls, node: DiagramNode) -> tuple[float, float]:
         lines = wrap_label(node.label, max_chars=22)
         max_line = max((len(l) for l in lines), default=6)
         if node.shape in {"er_entity", "class_box"}:
-            attr_max = max((len(a) for a in node.attributes[:6]), default=10)
+            if node.shape == "er_entity":
+                rows = cls._extract_er_rows(node)
+                row_widths = []
+                for r in rows:
+                    badge_len = sum(len(b) + 2 for b in r["badges"])
+                    dtype_len = len(r["data_type"]) + (2 if r["data_type"] else 0)
+                    null_len = 5 if r["nullable"] else 0
+                    row_widths.append(badge_len + len(r["name"]) + dtype_len + null_len)
+                content_chars = max(max_line + 4, max(row_widths, default=12))
+                w = max(228.0, min(380.0, content_chars * 7.6 + 46.0))
+                h = 38.0 + max(1, len(rows)) * 22.0 + 14.0
+                return w, h
+            attr_max = max((len(a) for a in node.attributes), default=10)
             meth_max = max((len(m) for m in node.methods[:4]), default=0)
-            w = max(214.0, min(310.0, max(max_line, attr_max, meth_max) * 7.8 + 44.0))
-            rows = len(node.attributes[:6]) + len(node.methods[:4])
-            h = 48.0 + max(1, rows) * 20.0 + (14.0 if node.methods else 10.0)
+            w = max(214.0, min(320.0, max(max_line, attr_max, meth_max) * 7.8 + 44.0))
+            rows_cnt = len(node.attributes) + len(node.methods[:4])
+            h = 48.0 + max(1, rows_cnt) * 20.0 + (14.0 if node.methods else 10.0)
             return w, h
         if node.shape == "diamond" or node.role == "decision":
             w = max(194.0, min(260.0, max_line * 8.6 + 68.0))
@@ -683,6 +824,107 @@ class LayoutService:
             if bx0 <= sx <= bx1 and by0 <= sy <= by1:
                 return True
         return False
+
+    def _route_er_edge_orthogonal(
+        self,
+        sp: PositionedNode,
+        tp: PositionedNode,
+        edge_idx: int,
+        all_boxes: list[PositionedNode],
+        *,
+        out_slot: int = 0,
+        out_total: int = 1,
+        in_slot: int = 0,
+        in_total: int = 1,
+    ) -> tuple[list[tuple[float, float]], tuple[float, float], str]:
+        """Shortest obstacle-avoiding orthogonal ER route with perpendicular 34px endpoint stubs."""
+        obstacles = [b for b in all_boxes if b.node.id not in {sp.node.id, tp.node.id}]
+
+        def path_clear(pts: list[tuple[float, float]]) -> bool:
+            for i in range(len(pts) - 1):
+                for obs in obstacles:
+                    if self._segment_hits_box(pts[i], pts[i + 1], obs, pad=14.0):
+                        return False
+            return True
+
+        out_off = (out_slot - (out_total - 1) / 2.0) * 28.0
+        in_off = (in_slot - (in_total - 1) / 2.0) * 28.0
+
+        # Horizontal dominant (entity columns left <-> right)
+        if tp.x >= sp.x + sp.w - 12.0 or sp.x >= tp.x + tp.w - 12.0:
+            left_to_right = tp.x >= sp.x + sp.w - 12.0
+            sx = (sp.x + sp.w) if left_to_right else sp.x
+            tx = tp.x if left_to_right else (tp.x + tp.w)
+            sy = max(sp.y + 28.0, min(sp.y + sp.h - 28.0, sp.cy + out_off))
+            ty = max(tp.y + 28.0, min(tp.y + tp.h - 28.0, tp.cy + in_off))
+
+            if abs(sy - ty) <= 10.0:
+                # Snap nearly aligned ports into a crisp straight horizontal line
+                shared_y = max(
+                    max(sp.y + 28.0, tp.y + 28.0),
+                    min(min(sp.y + sp.h - 28.0, tp.y + tp.h - 28.0), (sy + ty) / 2.0),
+                )
+                straight = [(sx, shared_y), (tx, shared_y)]
+                if path_clear(straight):
+                    return straight, ((sx + tx) / 2.0, shared_y - 20.0), "straight"
+
+            sign = 1.0 if left_to_right else -1.0
+            min_stub = 34.0
+            span_x = abs(tx - sx)
+            if span_x >= min_stub * 2.0:
+                slot_shift = (out_slot - (out_total - 1) / 2.0) * 18.0
+                for frac in (0.5, 0.36, 0.64, 0.25, 0.75):
+                    mid_x = sx + sign * (span_x * frac) + slot_shift
+                    mid_x = (
+                        max(sx + min_stub, min(tx - min_stub, mid_x))
+                        if left_to_right
+                        else min(sx - min_stub, max(tx + min_stub, mid_x))
+                    )
+                    cand = [(sx, sy), (mid_x, sy), (mid_x, ty), (tx, ty)]
+                    if path_clear(cand):
+                        return cand, (mid_x, (sy + ty) / 2.0), "orthogonal"
+
+            # Route cleanly around blocking entities via top or bottom corridor
+            all_obs_y0 = min((b.y for b in obstacles), default=min(sp.y, tp.y))
+            all_obs_y1 = max((b.y + b.h for b in obstacles), default=max(sp.y + sp.h, tp.y + tp.h))
+            top_lane = min(sp.y, tp.y, all_obs_y0) - 34.0 - (edge_idx % 3) * 18.0
+            bot_lane = max(sp.y + sp.h, tp.y + tp.h, all_obs_y1) + 34.0 + (edge_idx % 3) * 18.0
+            lane_y = top_lane if (abs((sy + ty) / 2.0 - top_lane) <= abs((sy + ty) / 2.0 - bot_lane)) else bot_lane
+            stub_sx = sx + sign * 36.0
+            stub_tx = tx - sign * 36.0
+            pts = [(sx, sy), (stub_sx, sy), (stub_sx, lane_y), (stub_tx, lane_y), (stub_tx, ty), (tx, ty)]
+            return pts, ((stub_sx + stub_tx) / 2.0, lane_y - 20.0), "orthogonal"
+
+        # Vertical dominant (entities stacked top <-> bottom in same column or wrapped rows)
+        top_to_bot = tp.cy >= sp.cy
+        sy = (sp.y + sp.h) if top_to_bot else sp.y
+        ty = tp.y if top_to_bot else (tp.y + tp.h)
+        sx = max(sp.x + 30.0, min(sp.x + sp.w - 30.0, sp.cx + out_off))
+        tx = max(tp.x + 30.0, min(tp.x + tp.w - 30.0, tp.cx + in_off))
+
+        if abs(sx - tx) <= 10.0:
+            shared_x = max(
+                max(sp.x + 30.0, tp.x + 30.0),
+                min(min(sp.x + sp.w - 30.0, tp.x + tp.w - 30.0), (sx + tx) / 2.0),
+            )
+            straight = [(shared_x, sy), (shared_x, ty)]
+            if path_clear(straight):
+                return straight, (shared_x + 28.0, (sy + ty) / 2.0), "straight"
+
+        sign_y = 1.0 if top_to_bot else -1.0
+        span_y = abs(ty - sy)
+        if span_y >= 64.0:
+            for frac in (0.5, 0.36, 0.64):
+                mid_y = sy + sign_y * (span_y * frac)
+                cand = [(sx, sy), (sx, mid_y), (tx, mid_y), (tx, ty)]
+                if path_clear(cand):
+                    return cand, ((sx + tx) / 2.0, mid_y - 20.0), "orthogonal"
+
+        side_x = max(sp.x + sp.w, tp.x + sp.w, max((b.x + b.w for b in obstacles), default=0.0)) + 44.0 + (edge_idx % 3) * 18.0
+        stub_sy = sy + sign_y * 34.0
+        stub_ty = ty - sign_y * 34.0
+        pts = [(sx, sy), (sx, stub_sy), (side_x, stub_sy), (side_x, stub_ty), (tx, stub_ty), (tx, ty)]
+        return pts, (side_x + 24.0, (stub_sy + stub_ty) / 2.0), "orthogonal"
 
     def _route_edge_smart(
         self,
@@ -869,8 +1111,8 @@ class LayoutService:
         line_svg: list[str] = []
         label_svg: list[str] = []
         is_crows_foot = layout.is_er and effective_er == "crows_foot"
-        for pe in layout.edges:
-            l_items, t_items = self._render_svg_edge_split(pe, theme, is_crows_foot)
+        for edge_idx, pe in enumerate(layout.edges):
+            l_items, t_items = self._render_svg_edge_split(pe, theme, is_crows_foot, edge_idx=edge_idx)
             line_svg.extend(l_items)
             label_svg.extend(t_items)
 
@@ -918,7 +1160,7 @@ class LayoutService:
         return "\n".join(markers)
 
     def _render_svg_edge_split(
-        self, pe: PositionedEdge, theme: dict[str, str], is_crows_foot: bool
+        self, pe: PositionedEdge, theme: dict[str, str], is_crows_foot: bool, *, edge_idx: int = 0
     ) -> tuple[list[str], list[str]]:
         if len(pe.points) < 2:
             return [], []
@@ -948,8 +1190,18 @@ class LayoutService:
             marker_end_attr = f' marker-end="url(#{marker_id})"'
             marker_start_attr = f' marker-start="url(#{marker_id})"' if pe.edge.style == "bidirectional" else ""
 
+        er_edge_open = f'<g data-er-edge="{edge_idx}" style="cursor:pointer">' if is_crows_foot else ""
+        er_edge_close = "</g>" if is_crows_foot else ""
+        if er_edge_open:
+            lines_out.append(er_edge_open)
+
         if len(pe.points) == 2:
             (x0, y0), (x1, y1) = pe.points
+            if is_crows_foot:
+                lines_out.append(
+                    f'<line x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}" '
+                    f'stroke="transparent" stroke-width="14" />'
+                )
             lines_out.append(
                 f'<line x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}" '
                 f'stroke="{stroke_col}" stroke-width="2.0"{dash}{marker_start_attr}{marker_end_attr} />'
@@ -962,6 +1214,10 @@ class LayoutService:
             )
         else:
             pts_str = " ".join(f"{px:.1f},{py:.1f}" for px, py in pe.points)
+            if is_crows_foot:
+                lines_out.append(
+                    f'<polyline points="{pts_str}" fill="none" stroke="transparent" stroke-width="14" stroke-linejoin="round" />'
+                )
             lines_out.append(
                 f'<polyline points="{pts_str}" fill="none" stroke="{stroke_col}" stroke-width="2.0" '
                 f'stroke-linejoin="round"{dash}{marker_start_attr}{marker_end_attr} />'
@@ -969,27 +1225,49 @@ class LayoutService:
 
         if is_crows_foot:
             lines_out.extend(self._render_crows_foot_markers(pe, stroke_col, theme["bg"]))
+            lines_out.append(er_edge_close)
 
         lbl_text = self._edge_display_text(pe.edge, is_crows_foot)
         if lbl_text:
             lx, ly = pe.label_pos
             lbl = html.escape(lbl_text)
-            rect = measure_label_rect(lbl_text, lx, ly, font_size=11.0)
+            font_sz = 11.5 if is_crows_foot else 11.0
+            rect = measure_label_rect(lbl_text, lx, ly, font_size=font_sz)
             pill_stroke = stroke_col if btype in {"pass", "fail", "feedback"} or is_skip else theme["border"]
             lbl_color = stroke_col if btype in {"pass", "fail", "feedback"} or is_skip else theme["text"]
+            if is_crows_foot:
+                labels_out.append(f'<g data-er-edge="{edge_idx}" style="cursor:pointer">')
             labels_out.append(
                 f'<rect x="{rect.x0:.1f}" y="{rect.y0:.1f}" width="{rect.w:.1f}" height="{rect.h:.1f}" rx="6" '
-                f'fill="{theme["edge_label_bg"]}" fill-opacity="0.96" stroke="{pill_stroke}" stroke-width="1.2" />'
+                f'fill="{theme["edge_label_bg"]}" fill-opacity="0.98" stroke="{pill_stroke}" stroke-width="1.2" />'
             )
             labels_out.append(
-                f'<text x="{lx:.1f}" y="{ly + 4:.1f}" font-size="11" font-weight="600" text-anchor="middle" '
+                f'<text x="{lx:.1f}" y="{ly + 4:.1f}" font-size="{font_sz:.1f}" font-weight="600" text-anchor="middle" '
                 f'fill="{lbl_color}">{lbl}</text>'
             )
+            if is_crows_foot:
+                labels_out.append("</g>")
         return lines_out, labels_out
 
     @staticmethod
-    def _render_crows_foot_markers(pe: PositionedEdge, color: str, bg_fill: str) -> list[str]:
-        """Draw standard Crow's Foot cardinality & participation markers at both endpoints."""
+    def _parse_crows_foot_endpoint(spec: str | None, fallback_many: bool, fallback_opt: bool) -> tuple[bool, bool]:
+        """Parse explicit endpoint spec ('||', 'O|', '|<', 'O<', '1', '0..1', '1..N', '0..N')."""
+        if not spec:
+            return fallback_many, fallback_opt
+        s = spec.strip().upper()
+        if s in {"O<", "0..N", "0..M", "0..*", "ZERO_OR_MANY"}:
+            return True, True
+        if s in {"|<", "1..N", "1..M", "1..*", "ONE_OR_MANY", "M", "N"}:
+            return True, False
+        if s in {"O|", "0..1", "ZERO_OR_ONE"}:
+            return False, True
+        if s in {"||", "1", "1..1", "EXACTLY_ONE"}:
+            return False, False
+        return fallback_many, fallback_opt
+
+    @classmethod
+    def _render_crows_foot_markers(cls, pe: PositionedEdge, color: str, bg_fill: str) -> list[str]:
+        """Draw conventional Crow's Foot cardinality & optionality symbols (||, O|, |<, O<)."""
         if len(pe.points) < 2:
             return []
         meta = pe.edge.metadata or {}
@@ -997,8 +1275,16 @@ class LayoutService:
         src_part = str(meta.get("source_participation") or "mandatory").lower()
         dst_part = str(meta.get("target_participation") or "optional").lower()
 
-        src_many = card.startswith("M") or card.startswith("N")
-        dst_many = card.endswith("N") or card.endswith("M")
+        src_many, src_opt = cls._parse_crows_foot_endpoint(
+            meta.get("source_cardinality"),
+            card.startswith("M") or card.startswith("N"),
+            src_part == "optional",
+        )
+        dst_many, dst_opt = cls._parse_crows_foot_endpoint(
+            meta.get("target_cardinality"),
+            card.endswith("N") or card.endswith("M"),
+            dst_part == "optional",
+        )
 
         out: list[str] = []
 
@@ -1010,22 +1296,45 @@ class LayoutService:
             px, py = -uy, ux
 
             if many:
-                base = (pt[0] + ux * 14.0, pt[1] + uy * 14.0)
-                out.append(f'<line x1="{base[0]:.1f}" y1="{base[1]:.1f}" x2="{pt[0] + px * 8.0:.1f}" y2="{pt[1] + py * 8.0:.1f}" stroke="{color}" stroke-width="2.1" />')
-                out.append(f'<line x1="{base[0]:.1f}" y1="{base[1]:.1f}" x2="{pt[0] - px * 8.0:.1f}" y2="{pt[1] - py * 8.0:.1f}" stroke="{color}" stroke-width="2.1" />')
+                # 3-prong crow's foot fanning from base (13px) onto entity boundary (1.5px, +-7.5px)
+                base = (pt[0] + ux * 13.0, pt[1] + uy * 13.0)
+                tip_off = 1.5
+                out.append(
+                    f'<line x1="{base[0]:.1f}" y1="{base[1]:.1f}" '
+                    f'x2="{pt[0] + ux * tip_off + px * 7.5:.1f}" y2="{pt[1] + uy * tip_off + py * 7.5:.1f}" '
+                    f'stroke="{color}" stroke-width="2.0" stroke-linecap="round" />'
+                )
+                out.append(
+                    f'<line x1="{base[0]:.1f}" y1="{base[1]:.1f}" '
+                    f'x2="{pt[0] + ux * tip_off - px * 7.5:.1f}" y2="{pt[1] + uy * tip_off - py * 7.5:.1f}" '
+                    f'stroke="{color}" stroke-width="2.0" stroke-linecap="round" />'
+                )
             else:
-                b1 = (pt[0] + ux * 9.0, pt[1] + uy * 9.0)
-                out.append(f'<line x1="{b1[0] + px * 7.5:.1f}" y1="{b1[1] + py * 7.5:.1f}" x2="{b1[0] - px * 7.5:.1f}" y2="{b1[1] - py * 7.5:.1f}" stroke="{color}" stroke-width="2.1" />')
+                # Inner cardinality bar for One (8px from entity boundary)
+                b1 = (pt[0] + ux * 8.0, pt[1] + uy * 8.0)
+                out.append(
+                    f'<line x1="{b1[0] + px * 7.5:.1f}" y1="{b1[1] + py * 7.5:.1f}" '
+                    f'x2="{b1[0] - px * 7.5:.1f}" y2="{b1[1] - py * 7.5:.1f}" '
+                    f'stroke="{color}" stroke-width="2.0" stroke-linecap="round" />'
+                )
 
             if optional:
-                oc = (pt[0] + ux * 21.0, pt[1] + uy * 21.0)
-                out.append(f'<circle cx="{oc[0]:.1f}" cy="{oc[1]:.1f}" r="4.4" fill="{bg_fill}" stroke="{color}" stroke-width="1.9" />')
+                # Outer zero/optional ring (O) at 19.5px (many) or 18px (one)
+                oc_dist = 19.5 if many else 18.0
+                oc = (pt[0] + ux * oc_dist, pt[1] + uy * oc_dist)
+                out.append(f'<circle cx="{oc[0]:.1f}" cy="{oc[1]:.1f}" r="4.5" fill="{bg_fill}" stroke="{color}" stroke-width="1.9" />')
             else:
-                b2 = (pt[0] + ux * 16.0, pt[1] + uy * 16.0)
-                out.append(f'<line x1="{b2[0] + px * 7.5:.1f}" y1="{b2[1] + py * 7.5:.1f}" x2="{b2[0] - px * 7.5:.1f}" y2="{b2[1] - py * 7.5:.1f}" stroke="{color}" stroke-width="2.1" />')
+                # Outer mandatory bar (|) at 17px (many) or 14.5px (one)
+                b2_dist = 17.0 if many else 14.5
+                b2 = (pt[0] + ux * b2_dist, pt[1] + uy * b2_dist)
+                out.append(
+                    f'<line x1="{b2[0] + px * 7.5:.1f}" y1="{b2[1] + py * 7.5:.1f}" '
+                    f'x2="{b2[0] - px * 7.5:.1f}" y2="{b2[1] - py * 7.5:.1f}" '
+                    f'stroke="{color}" stroke-width="2.0" stroke-linecap="round" />'
+                )
 
-        draw_end(pe.points[0], pe.points[1], src_many, src_part == "optional")
-        draw_end(pe.points[-1], pe.points[-2], dst_many, dst_part == "optional")
+        draw_end(pe.points[0], pe.points[1], src_many, src_opt)
+        draw_end(pe.points[-1], pe.points[-2], dst_many, dst_opt)
         return out
 
     # ------------------------------------------------------------------
@@ -1196,28 +1505,77 @@ class LayoutService:
         out: list[str] = ['<g filter="url(#cardShadow)">']
 
         if n.shape in {"er_entity", "class_box"}:
-            header_h = 30.0
+            header_h = 38.0
             is_weak = bool((n.metadata or {}).get("weak", False) or n.node_type == "weak_entity")
-            out.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="8" fill="{theme["bg"]}" stroke="{stroke}" stroke-width="1.9" />')
+            if n.shape == "er_entity":
+                out = [f'<g filter="url(#cardShadow)" data-er-entity="{html.escape(n.id)}" style="cursor:pointer">']
+            out.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="8" fill="{theme["bg"]}" stroke="{stroke}" stroke-width="2.0" />')
             if is_weak:
-                out.append(f'<rect x="{x + 3:.1f}" y="{y + 3:.1f}" width="{w - 6:.1f}" height="{h - 6:.1f}" rx="6" fill="none" stroke="{stroke}" stroke-width="1.1" stroke-dasharray="4 2" />')
-            out.append(f'<path d="M {x:.1f} {y + header_h:.1f} L {x + w:.1f} {y + header_h:.1f}" stroke="{stroke}" stroke-width="1.4" />')
-            out.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{header_h:.1f}" rx="8" fill="{fill}" stroke="{stroke}" stroke-width="1.4" />')
-            out.append(f'<text x="{pn.cx:.1f}" y="{y + 19.5:.1f}" font-size="12.5" font-weight="700" text-anchor="middle" fill="{theme["text"]}">{html.escape(n.label)}</text>')
-            cy = y + header_h + 16.0
-            for attr in n.attributes[:6]:
-                is_pk = attr.upper().startswith("PK ")
-                is_fk = attr.upper().startswith("FK ")
-                col = stroke if is_pk else (theme["accent"] if is_fk else theme["muted_text"])
-                fw = "700" if (is_pk or is_fk) else "500"
-                out.append(f'<text x="{x + 11:.1f}" y="{cy:.1f}" font-size="11" font-weight="{fw}" fill="{col}">{html.escape(attr)}</text>')
-                cy += 19.0
-            if n.methods:
-                out.append(f'<line x1="{x:.1f}" y1="{cy - 10:.1f}" x2="{x + w:.1f}" y2="{cy - 10:.1f}" stroke="{theme["border"]}" stroke-width="1" />')
-                cy += 6.0
-                for meth in n.methods[:4]:
-                    out.append(f'<text x="{x + 11:.1f}" y="{cy:.1f}" font-size="11" fill="{theme["text"]}">{html.escape(meth)}</text>')
-                    cy += 19.0
+                out.append(f'<rect x="{x + 3.5:.1f}" y="{y + 3.5:.1f}" width="{w - 7:.1f}" height="{h - 7:.1f}" rx="5.5" fill="none" stroke="{stroke}" stroke-width="1.15" stroke-dasharray="4 2" />')
+            # Top-rounded header band with flat bottom border
+            r_top = 8.0
+            header_path = (
+                f"M {x:.1f} {y + r_top:.1f} "
+                f"Q {x:.1f} {y:.1f} {x + r_top:.1f} {y:.1f} "
+                f"L {x + w - r_top:.1f} {y:.1f} "
+                f"Q {x + w:.1f} {y:.1f} {x + w:.1f} {y + r_top:.1f} "
+                f"L {x + w:.1f} {y + header_h:.1f} "
+                f"L {x:.1f} {y + header_h:.1f} Z"
+            )
+            out.append(f'<path d="{header_path}" fill="{fill}" stroke="{stroke}" stroke-width="1.6" />')
+            out.append(f'<path d="{header_path}" fill="{stroke}" fill-opacity="0.10" />')
+            out.append(f'<text x="{pn.cx:.1f}" y="{y + 24.0:.1f}" font-size="13.5" font-weight="700" text-anchor="middle" fill="{theme["text"]}">{html.escape(n.label)}</text>')
+
+            if n.shape == "er_entity":
+                rows = self._extract_er_rows(n)
+                cy = y + header_h + 18.0
+                for r_idx, row in enumerate(rows):
+                    if r_idx > 0:
+                        out.append(f'<line x1="{x + 8:.1f}" y1="{cy - 14:.1f}" x2="{x + w - 8:.1f}" y2="{cy - 14:.1f}" stroke="{theme["border"]}" stroke-opacity="0.35" stroke-width="0.7" />')
+                    cur_x = x + 11.0
+                    badges: list[str] = list(row["badges"])  # type: ignore[arg-type]
+                    for badge in badges:
+                        bw = max(24.0, len(badge) * 6.8 + 8.0)
+                        if "PK" in badge:
+                            b_fill, b_stroke, b_col = fill, stroke, stroke
+                        elif badge == "FK":
+                            b_fill, b_stroke, b_col = theme["surface"], theme["accent"], theme["accent"]
+                        else:
+                            b_fill, b_stroke, b_col = theme["surface"], theme["border"], theme["muted_text"]
+                        out.append(f'<rect x="{cur_x:.1f}" y="{cy - 11:.1f}" width="{bw:.1f}" height="15" rx="3.5" fill="{b_fill}" stroke="{b_stroke}" stroke-width="1.0" />')
+                        out.append(f'<text x="{cur_x + bw / 2.0:.1f}" y="{cy - 0.5:.1f}" font-size="9.5" font-weight="700" text-anchor="middle" fill="{b_col}">{html.escape(badge)}</text>')
+                        cur_x += bw + 6.0
+
+                    has_pk = any("PK" in b for b in badges)
+                    has_fk = any("FK" in b for b in badges)
+                    name_col = stroke if has_pk else (theme["accent"] if has_fk else theme["text"])
+                    name_fw = "700" if has_pk else ("600" if has_fk else "500")
+                    out.append(f'<text x="{cur_x:.1f}" y="{cy:.1f}" font-size="12" font-weight="{name_fw}" fill="{name_col}">{html.escape(str(row["name"]))}</text>')
+
+                    right_parts = []
+                    if row["data_type"]:
+                        right_parts.append(str(row["data_type"]))
+                    if row["nullable"]:
+                        right_parts.append("NULL")
+                    if right_parts:
+                        r_txt = " · ".join(right_parts)
+                        out.append(f'<text x="{x + w - 11:.1f}" y="{cy:.1f}" font-size="10.2" font-weight="500" text-anchor="end" fill="{theme["muted_text"]}">{html.escape(r_txt)}</text>')
+                    cy += 22.0
+            else:
+                cy = y + header_h + 16.0
+                for attr in n.attributes:
+                    is_pk = attr.upper().startswith("PK ")
+                    is_fk = attr.upper().startswith("FK ")
+                    col = stroke if is_pk else (theme["accent"] if is_fk else theme["muted_text"])
+                    fw = "700" if (is_pk or is_fk) else "500"
+                    out.append(f'<text x="{x + 11:.1f}" y="{cy:.1f}" font-size="11.5" font-weight="{fw}" fill="{col}">{html.escape(attr)}</text>')
+                    cy += 20.0
+                if n.methods:
+                    out.append(f'<line x1="{x:.1f}" y1="{cy - 10:.1f}" x2="{x + w:.1f}" y2="{cy - 10:.1f}" stroke="{theme["border"]}" stroke-width="1" />')
+                    cy += 6.0
+                    for meth in n.methods[:4]:
+                        out.append(f'<text x="{x + 11:.1f}" y="{cy:.1f}" font-size="11.5" fill="{theme["text"]}">{html.escape(meth)}</text>')
+                        cy += 20.0
         elif n.shape == "diamond" or n.role == "decision":
             pts = f"{pn.cx:.1f},{y:.1f} {x + w:.1f},{pn.cy:.1f} {pn.cx:.1f},{y + h:.1f} {x:.1f},{pn.cy:.1f}"
             out.append(f'<polygon points="{pts}" fill="{fill}" stroke="{stroke}" stroke-width="1.9" />')

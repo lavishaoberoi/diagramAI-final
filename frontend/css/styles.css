@@ -819,6 +819,49 @@ body {
   margin: auto;
 }
 
+.er-svg-selected-entity rect:first-of-type {
+  stroke: var(--accent) !important;
+  stroke-width: 3.2px !important;
+  filter: drop-shadow(0 0 8px rgba(37, 99, 235, 0.35));
+}
+
+.er-svg-selected-edge line:not([stroke="transparent"]),
+.er-svg-selected-edge polyline:not([stroke="transparent"]),
+.er-svg-selected-edge circle {
+  stroke: var(--accent) !important;
+  stroke-width: 3px !important;
+}
+
+.er-svg-selected-edge rect {
+  stroke: var(--accent) !important;
+  stroke-width: 2px !important;
+}
+
+.er-attr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  background: var(--surface);
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.er-attr-table th,
+.er-attr-table td {
+  padding: 6px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.er-attr-table th {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+}
+
 .svg-stage-area:active {
   cursor: grabbing;
 }

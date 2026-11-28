@@ -25,10 +25,3 @@ generated/*.tex
 Thumbs.db
 .workspace_marker
 Gradient Blue Three-Part Spiral Logo.png
-
-# Legacy Streamlit UI (excluded; repo uses Flask + React/HTML/JS)
-.streamlit/
-components/
-pages/
-utils/state.py
-utils/styling.py

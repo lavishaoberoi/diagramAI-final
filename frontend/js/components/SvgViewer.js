@@ -3,7 +3,15 @@ import { h } from "../utils.js";
 
 const { useEffect, useRef, useState } = window.React;
 
-export function SvgViewer({ svgContent, height = 530, scrollable = false }) {
+export function SvgViewer({
+  svgContent,
+  height = 530,
+  scrollable = false,
+  selectedEntityId = null,
+  selectedEdgeIdx = null,
+  onSelectEntity = null,
+  onSelectEdge = null,
+}) {
   const stageRef = useRef(null);
   const areaRef = useRef(null);
   const userZoomedRef = useRef(false);
@@ -121,8 +129,23 @@ export function SvgViewer({ svgContent, height = 530, scrollable = false }) {
         setOffset({ x: e.clientX - dragRef.current.startX, y: e.clientY - dragRef.current.startY });
       }
     };
-    const onUp = () => {
+    const onUp = (e) => {
+      const wasActive = dragRef.current.active;
+      const moved = wasActive ? Math.hypot((e?.clientX || 0) - dragRef.current.rawX, (e?.clientY || 0) - dragRef.current.rawY) : 99;
       dragRef.current.active = false;
+      if (wasActive && moved <= 5 && e?.target && (onSelectEntity || onSelectEdge)) {
+        const entityEl = e.target.closest?.("[data-er-entity]");
+        if (entityEl && onSelectEntity) {
+          onSelectEdge?.(null);
+          onSelectEntity(entityEl.getAttribute("data-er-entity"));
+          return;
+        }
+        const edgeEl = e.target.closest?.("[data-er-edge]");
+        if (edgeEl && onSelectEdge) {
+          onSelectEntity?.(null);
+          onSelectEdge(parseInt(edgeEl.getAttribute("data-er-edge"), 10));
+        }
+      }
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -130,7 +153,20 @@ export function SvgViewer({ svgContent, height = 530, scrollable = false }) {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
-  }, [scrollable]);
+  }, [scrollable, onSelectEntity, onSelectEdge]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.querySelectorAll("[data-er-entity]").forEach((el) => {
+      const isSel = selectedEntityId && el.getAttribute("data-er-entity") === selectedEntityId;
+      el.classList.toggle("er-svg-selected-entity", !!isSel);
+    });
+    stage.querySelectorAll("[data-er-edge]").forEach((el) => {
+      const isSel = selectedEdgeIdx !== null && selectedEdgeIdx !== undefined && parseInt(el.getAttribute("data-er-edge"), 10) === selectedEdgeIdx;
+      el.classList.toggle("er-svg-selected-edge", !!isSel);
+    });
+  }, [svgContent, selectedEntityId, selectedEdgeIdx]);
 
   return h(
     "div",

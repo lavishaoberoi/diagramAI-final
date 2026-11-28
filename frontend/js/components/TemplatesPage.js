@@ -2,6 +2,7 @@
 import { api } from "../api.js";
 import { Diagram3DViewer } from "../three-scene.js";
 import { h, highlightCode, triggerBlobDownload } from "../utils.js";
+import { ErInspector } from "./ErInspector.js";
 import { SvgViewer } from "./SvgViewer.js";
 
 const { useEffect, useMemo, useState } = window.React;
@@ -67,6 +68,7 @@ export function TemplatesPage({
   const [previewDiagram, setPreviewDiagram] = useState(null);
   const [showCode, setShowCode] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState(null);
+  const [selectedEdgeIdx, setSelectedEdgeIdx] = useState(null);
 
   useEffect(() => {
     api.listTemplates().then((res) => {
@@ -684,7 +686,30 @@ export function TemplatesPage({
                   onSelectNode: setSelectedNodeId,
                   scrollable: true,
                 })
-              : h(SvgViewer, { svgContent: previewDiagram.svg_content, height: 550, scrollable: true })),
+              : h(SvgViewer, {
+                  svgContent: previewDiagram.svg_content,
+                  height: 550,
+                  scrollable: true,
+                  selectedEntityId: selectedNodeId,
+                  selectedEdgeIdx,
+                  onSelectEntity: setSelectedNodeId,
+                  onSelectEdge: setSelectedEdgeIdx,
+                })),
+
+          // Professional ER Diagram Inspector (Entity attributes/keys/types & Relationship cardinalities)
+          isErTemplate &&
+            previewDiagram &&
+            h(ErInspector, {
+              diagram: previewDiagram,
+              selectedEntityId: selectedNodeId,
+              selectedEdgeIdx,
+              onSelectEntity: setSelectedNodeId,
+              onSelectEdge: setSelectedEdgeIdx,
+              onClear: () => {
+                setSelectedNodeId(null);
+                setSelectedEdgeIdx(null);
+              },
+            }),
 
           // CNN Layer Inspection Card (accessible in both modes when a layer is selected)
           inspectedCnnMeta &&

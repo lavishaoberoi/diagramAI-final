@@ -2,6 +2,7 @@
 import { api } from "../api.js";
 import { Diagram3DViewer } from "../three-scene.js";
 import { copyToClipboard, h, highlightCode, triggerBlobDownload } from "../utils.js";
+import { ErInspector } from "./ErInspector.js";
 import { SvgViewer } from "./SvgViewer.js";
 
 const { useEffect, useState } = window.React;
@@ -44,6 +45,7 @@ export function StudioPage({
   const [generating, setGenerating] = useState(false);
   const [activeTab, setActiveTab] = useState("3d");
   const [selectedNodeId, setSelectedNodeId] = useState(null);
+  const [selectedEdgeIdx, setSelectedEdgeIdx] = useState(null);
 
   // Node & Edge editor local draft
   const [draftNodes, setDraftNodes] = useState([]);
@@ -558,7 +560,30 @@ export function StudioPage({
             }),
 
           // Tab 2: 2D Vector SVG
-          activeTab === "svg" && h(SvgViewer, { svgContent: currentDiagram.svg_content, height: 530 }),
+          activeTab === "svg" &&
+            h(
+              "div",
+              null,
+              h(SvgViewer, {
+                svgContent: currentDiagram.svg_content,
+                height: 530,
+                selectedEntityId: selectedNodeId,
+                selectedEdgeIdx,
+                onSelectEntity: setSelectedNodeId,
+                onSelectEdge: setSelectedEdgeIdx,
+              }),
+              h(ErInspector, {
+                diagram: currentDiagram,
+                selectedEntityId: selectedNodeId,
+                selectedEdgeIdx,
+                onSelectEntity: setSelectedNodeId,
+                onSelectEdge: setSelectedEdgeIdx,
+                onClear: () => {
+                  setSelectedNodeId(null);
+                  setSelectedEdgeIdx(null);
+                },
+              })
+            ),
 
           // Tab 3: Edit Nodes & Edges
           activeTab === "nodes" &&
