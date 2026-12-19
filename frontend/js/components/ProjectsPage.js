@@ -12,6 +12,7 @@ export function ProjectsPage({ onOpenProject, onProjectsChanged, addToast }) {
   const [loading, setLoading] = useState(true);
   const [renameValues, setRenameValues] = useState({});
   const [expandedId, setExpandedId] = useState(null);
+  const [confirmClearExports, setConfirmClearExports] = useState(false);
 
   const fetchProjects = async (q = search) => {
     setLoading(true);
@@ -66,6 +67,29 @@ export function ProjectsPage({ onOpenProject, onProjectsChanged, addToast }) {
       addToast(`Renamed project to '${newName}'.`, "success");
       await fetchProjects();
       onProjectsChanged?.();
+    } catch (err) {
+      addToast(err.message, "error");
+    }
+  };
+
+  const handleDeleteExport = async (exp) => {
+    try {
+      await api.deleteExport(exp.id);
+      setExportsList((prev) => prev.filter((item) => item.id !== exp.id));
+      addToast(`Removed ${exp.export_format} export record for '${exp.project_name}'.`, "info");
+      await onProjectsChanged?.();
+    } catch (err) {
+      addToast(err.message, "error");
+    }
+  };
+
+  const handleClearExports = async () => {
+    try {
+      await api.clearExports();
+      setExportsList([]);
+      setConfirmClearExports(false);
+      addToast("Cleared all export history.", "info");
+      await onProjectsChanged?.();
     } catch (err) {
       addToast(err.message, "error");
     }
@@ -204,7 +228,45 @@ export function ProjectsPage({ onOpenProject, onProjectsChanged, addToast }) {
     h(
       "div",
       { className: "card" },
-      h("h3", { style: { margin: "0 0 10px 0" } }, "📤 Recent Export History"),
+      h(
+        "div",
+        { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap", marginBottom: "10px" } },
+        h("h3", { style: { margin: 0 } }, "📤 Recent Export History"),
+        h(
+          "div",
+          { style: { display: "flex", gap: "8px", alignItems: "center" } },
+          !confirmClearExports
+            ? h(
+                "button",
+                {
+                  className: "btn btn-sm",
+                  disabled: exportsList.length === 0,
+                  onClick: () => setConfirmClearExports(true),
+                },
+                "🧹 Clear All History"
+              )
+            : [
+                h(
+                  "button",
+                  {
+                    key: "confirm-clear",
+                    className: "btn btn-danger btn-sm",
+                    onClick: handleClearExports,
+                  },
+                  "Confirm Clear All"
+                ),
+                h(
+                  "button",
+                  {
+                    key: "cancel-clear",
+                    className: "btn btn-sm",
+                    onClick: () => setConfirmClearExports(false),
+                  },
+                  "Cancel"
+                ),
+              ]
+        )
+      ),
       exportsList.length === 0
         ? h("div", { style: { color: "var(--text-muted)", fontSize: "0.85rem" } }, "No exports recorded yet.")
         : h(
@@ -218,7 +280,8 @@ export function ProjectsPage({ onOpenProject, onProjectsChanged, addToast }) {
                   h("th", null, "Format"),
                   h("th", null, "Project"),
                   h("th", null, "Saved Path"),
-                  h("th", null, "Timestamp")
+                  h("th", null, "Timestamp"),
+                  h("th", { style: { textAlign: "right", width: "90px" } }, "Action")
                 )
               ),
               h("tbody", null,
@@ -227,7 +290,15 @@ export function ProjectsPage({ onOpenProject, onProjectsChanged, addToast }) {
                     h("td", null, h("span", { className: "badge badge-accent" }, e.export_format)),
                     h("td", null, e.project_name),
                     h("td", { style: { fontFamily: "var(--font-mono)", fontSize: "0.75rem", wordBreak: "break-word", overflowWrap: "anywhere" } }, e.file_path || "Browser Download"),
-                    h("td", null, e.created_at_fmt)
+                    h("td", { style: { whiteSpace: "nowrap" } }, e.created_at_fmt),
+                    h("td", { style: { textAlign: "right", whiteSpace: "nowrap" } },
+                      h("button", {
+                        key: `del_export_${e.id}`,
+                        className: "btn btn-danger btn-sm",
+                        title: "Delete this export history entry",
+                        onClick: () => handleDeleteExport(e),
+                      }, "🗑️ Delete")
+                    )
                   )
                 )
               )

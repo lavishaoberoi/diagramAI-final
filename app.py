@@ -470,6 +470,25 @@ def api_record_export() -> Any:
     )
 
 
+@app.route("/api/exports/<int:export_id>", methods=["DELETE"])
+def api_delete_export(export_id: int) -> Any:
+    deleted = db.delete_export(export_id)
+    if not deleted:
+        return jsonify({"error": "Export record not found."}), 404
+    return jsonify(
+        {
+            "deleted": True,
+            "recent_exports": [_serialize_export(e) for e in db.list_exports(limit=20)],
+        }
+    )
+
+
+@app.route("/api/exports", methods=["DELETE"])
+def api_clear_exports() -> Any:
+    cleared = db.clear_exports()
+    return jsonify({"cleared": cleared, "recent_exports": []})
+
+
 @app.route("/api/projects", methods=["GET"])
 def api_list_projects() -> Any:
     search = request.args.get("search", "")

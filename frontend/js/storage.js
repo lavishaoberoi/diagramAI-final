@@ -318,6 +318,28 @@ export const browserStorage = {
     return all.slice(0, limit).map(hydrateExport);
   },
 
+  async deleteExport(exportId) {
+    return idbDelete("exports", Number(exportId));
+  },
+
+  async clearExports() {
+    const db = await openDB();
+    if (!db) {
+      lsWrite("exports", []);
+      return true;
+    }
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction("exports", "readwrite");
+        tx.objectStore("exports").clear();
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+  },
+
   async getSettings() {
     const meta = await idbGet("meta", "app_settings");
     return meta?.value || null;

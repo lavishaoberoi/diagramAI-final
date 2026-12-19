@@ -80,6 +80,31 @@ class TestDatabaseManager(unittest.TestCase):
             self.assertEqual(exports[0].project_name, "Orphaned Diagram")
             self.assertEqual(exports[0].export_format, "TEX")
 
+    def test_delete_and_clear_exports_leave_projects_and_files_intact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test_del_exports.db"
+            dummy_file = Path(tmp) / "kept.svg"
+            dummy_file.write_text("<svg/>", encoding="utf-8")
+
+            db = DatabaseManager(db_path=db_path)
+            proj = db.create_project("Kept Project", "prompt", "Flowchart")
+            e1 = db.record_export(proj.id, proj.name, "SVG", str(dummy_file))
+            e2 = db.record_export(proj.id, proj.name, "PNG", "kept.png")
+            e3 = db.record_export(proj.id, proj.name, "TEX", "kept.tex")
+
+            self.assertTrue(db.delete_export(e2.id))
+            self.assertFalse(db.delete_export(e2.id))
+            remaining = db.list_exports()
+            self.assertEqual([e.id for e in remaining], [e3.id, e1.id])
+            self.assertTrue(dummy_file.exists())
+
+            cleared = db.clear_exports()
+            self.assertEqual(cleared, 2)
+            db_reloaded = DatabaseManager(db_path=db_path)
+            self.assertEqual(db_reloaded.list_exports(), [])
+            self.assertEqual(len(db_reloaded.list_projects()), 1)
+            self.assertTrue(dummy_file.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

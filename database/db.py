@@ -305,6 +305,18 @@ class DatabaseManager:
             for r in rows
         ]
 
+    def delete_export(self, export_id: int) -> bool:
+        """Delete a single export history record by ID without touching files on disk."""
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM export_history WHERE id = ?", (export_id,))
+            return cursor.rowcount > 0
+
+    def clear_exports(self) -> int:
+        """Clear all export history records without touching saved projects or files on disk."""
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM export_history")
+            return int(cursor.rowcount)
+
     def get_settings(self) -> AppSettings:
         """Load persisted application settings or defaults."""
         defaults = AppSettings()

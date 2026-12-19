@@ -176,7 +176,7 @@ export const api = {
   async recordExport({ project_id = null, project_name = "Untitled Diagram", export_format = "PNG", file_path = "" }) {
     if (storageMode === "browser") {
       const rec = await browserStorage.recordExport({ project_id, project_name, export_format, file_path });
-      const recent_exports = await browserStorage.listExports(4);
+      const recent_exports = await browserStorage.listExports(20);
       return { export: rec, recent_exports };
     }
     try {
@@ -187,8 +187,42 @@ export const api = {
     } catch {
       storageMode = "browser";
       const rec = await browserStorage.recordExport({ project_id, project_name, export_format, file_path });
-      const recent_exports = await browserStorage.listExports(4);
+      const recent_exports = await browserStorage.listExports(20);
       return { export: rec, recent_exports };
+    }
+  },
+
+  async deleteExport(id) {
+    if (storageMode === "browser") {
+      const deleted = await browserStorage.deleteExport(id);
+      if (!deleted) throw new Error("Export record not found.");
+      const recent_exports = await browserStorage.listExports(20);
+      return { deleted: true, recent_exports };
+    }
+    try {
+      return await requestJSON(`/api/exports/${id}`, { method: "DELETE" });
+    } catch (err) {
+      const deleted = await browserStorage.deleteExport(id);
+      if (deleted) {
+        storageMode = "browser";
+        const recent_exports = await browserStorage.listExports(20);
+        return { deleted: true, recent_exports };
+      }
+      throw err;
+    }
+  },
+
+  async clearExports() {
+    if (storageMode === "browser") {
+      await browserStorage.clearExports();
+      return { cleared: true, recent_exports: [] };
+    }
+    try {
+      return await requestJSON("/api/exports", { method: "DELETE" });
+    } catch {
+      storageMode = "browser";
+      await browserStorage.clearExports();
+      return { cleared: true, recent_exports: [] };
     }
   },
 
