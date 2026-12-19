@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 
 APP_NAME = "DiagramAI"
@@ -9,8 +11,10 @@ APP_SUBTITLE = "AI-Powered Diagram Generator for Academic Research"
 APP_VERSION = "2.0.0"
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = BASE_DIR / "data"
-GENERATED_DIR = BASE_DIR / "generated"
+_IS_SERVERLESS_OR_RO = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")) or not os.access(BASE_DIR, os.W_OK)
+_RUNTIME_ROOT = Path(tempfile.gettempdir()) / "diagramai" if _IS_SERVERLESS_OR_RO else BASE_DIR
+DATA_DIR = _RUNTIME_ROOT / "data"
+GENERATED_DIR = _RUNTIME_ROOT / "generated"
 DEFAULT_DB_PATH = DATA_DIR / "diagramai.db"
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 
