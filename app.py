@@ -196,6 +196,17 @@ def serve_index() -> Any:
     return send_from_directory(FRONTEND_DIR, "index.html")
 
 
+@app.route("/robots.txt")
+def serve_robots() -> Any:
+    public_robots = BASE_DIR / "public" / "robots.txt"
+    if public_robots.exists():
+        return send_file(public_robots, mimetype="text/plain")
+    return app.response_class(
+        "User-agent: Google-Extended\nAllow: /\n\nUser-agent: *\nAllow: /\n",
+        mimetype="text/plain",
+    )
+
+
 @app.route("/assets/<path:filename>")
 def serve_assets(filename: str) -> Any:
     return send_from_directory(ASSETS_DIR, filename)
@@ -250,6 +261,7 @@ def api_bootstrap() -> Any:
             "compiler_status": compiler_payload,
             "recent_projects": recent_projects,
             "recent_exports": recent_exports,
+            "storage_mode": "browser" if db.is_ephemeral else "sqlite",
         }
     )
 
@@ -412,24 +424,49 @@ def api_export(fmt: str) -> Any:
     else:
         return jsonify({"error": f"Unsupported export format: {fmt}"}), 400
 
+    record_warning = ""
     if record:
-        saved_path = export_service.save_export_file(project_name, ext, payload)
-        db.record_export(project_id, project_name, ext.upper(), str(saved_path))
+        try:
+            saved_path = export_service.save_export_file(project_name, ext, payload)
+            db.record_export(project_id, project_name, ext.upper(), str(saved_path))
+        except Exception as exc:
+            app.logger.warning("Failed to record export in SQLite: %s", exc)
+            record_warning = str(exc)
 
     if body.get("as_base64"):
-        return jsonify(
-            {
-                "filename": f"{slug}.{ext}",
-                "mime": mime,
-                "data_base64": base64.b64encode(payload).decode("ascii"),
-            }
-        )
+        resp_body: dict[str, Any] = {
+            "filename": f"{slug}.{ext}",
+            "mime": mime,
+            "data_base64": base64.b64encode(payload).decode("ascii"),
+        }
+        if record_warning:
+            resp_body["record_warning"] = record_warning
+        return jsonify(resp_body)
 
-    return send_file(
+    response = send_file(
         io.BytesIO(payload),
         mimetype=mime,
         as_attachment=True,
         download_name=f"{slug}.{ext}",
+    )
+    if record_warning:
+        response.headers["X-Export-Record-Warning"] = record_warning
+    return response
+
+
+@app.route("/api/exports/record", methods=["POST"])
+def api_record_export() -> Any:
+    body = request.get_json(silent=True) or {}
+    project_id = body.get("project_id")
+    project_name = str(body.get("project_name") or "Untitled Diagram")
+    export_format = str(body.get("export_format") or "PNG").upper().strip()
+    file_path = str(body.get("file_path") or "")
+    rec = db.record_export(project_id, project_name, export_format, file_path)
+    return jsonify(
+        {
+            "export": _serialize_export(rec),
+            "recent_exports": [_serialize_export(e) for e in db.list_exports(limit=4)],
+        }
     )
 
 
@@ -442,7 +479,8 @@ def api_list_projects() -> Any:
         {
             "projects": projects,
             "exports": exports,
-            "db_name": db.db_path.name,
+            "db_name": "Browser IndexedDB" if db.is_ephemeral else db.db_path.name,
+            "storage_mode": "browser" if db.is_ephemeral else "sqlite",
         }
     )
 

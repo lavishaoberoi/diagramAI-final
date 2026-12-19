@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import tempfile
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Iterator, Optional
@@ -17,9 +19,24 @@ class DatabaseManager:
     """Thread-safe SQLite manager for projects, history, and settings."""
 
     def __init__(self, db_path: str | Path | None = None) -> None:
-        self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._init_schema()
+        self.is_ephemeral = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+        requested = Path(db_path) if db_path else DEFAULT_DB_PATH
+        try:
+            if db_path is None and self.is_ephemeral:
+                raise OSError("Hosted Vercel environment uses ephemeral filesystem")
+            requested.parent.mkdir(parents=True, exist_ok=True)
+            self.db_path = requested
+            self._init_schema()
+        except (OSError, sqlite3.OperationalError):
+            self.is_ephemeral = True
+            fallback = Path(tempfile.gettempdir()) / "diagramai.db"
+            try:
+                fallback.parent.mkdir(parents=True, exist_ok=True)
+                self.db_path = fallback
+                self._init_schema()
+            except (OSError, sqlite3.OperationalError):
+                self.db_path = Path(":memory:")
+                self._init_schema()
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -247,17 +264,22 @@ class DatabaseManager:
         """Record an export event in SQLite history."""
         ts = now_iso()
         with self._connect() as conn:
+            resolved_project_id: int | None = None
+            if project_id is not None:
+                row = conn.execute("SELECT id FROM projects WHERE id = ?", (project_id,)).fetchone()
+                if row is not None:
+                    resolved_project_id = int(row["id"])
             cursor = conn.execute(
                 """
                 INSERT INTO export_history (project_id, project_name, export_format, file_path, created_at)
                 VALUES (?, ?, ?, ?, ?)
                 """,
-                (project_id, project_name or "Untitled Diagram", export_format.upper(), file_path, ts),
+                (resolved_project_id, project_name or "Untitled Diagram", export_format.upper(), file_path, ts),
             )
             rec_id = int(cursor.lastrowid)
         return ExportRecord(
             id=rec_id,
-            project_id=project_id,
+            project_id=resolved_project_id,
             project_name=project_name or "Untitled Diagram",
             export_format=export_format.upper(),
             file_path=file_path,

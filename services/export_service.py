@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import os
+import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -17,8 +19,18 @@ class ExportService:
     """Exports actual generated diagrams into PNG, SVG, PDF, .mmd, and .tex."""
 
     def __init__(self, output_dir: str | Path | None = None) -> None:
-        self.output_dir = Path(output_dir) if output_dir else GENERATED_DIR
-        self.output_dir.mkdir(parents=True, exist_ok=True)
+        requested = Path(output_dir) if output_dir else GENERATED_DIR
+        try:
+            if output_dir is None and (os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV")):
+                raise OSError("Hosted Vercel environment uses /tmp")
+            requested.mkdir(parents=True, exist_ok=True)
+            self.output_dir = requested
+        except OSError:
+            self.output_dir = Path(tempfile.gettempdir()) / "diagramai_generated"
+            try:
+                self.output_dir.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass
         self.layout_service = LayoutService()
 
     def export_svg(self, diagram: DiagramModel, theme_name: str = "Academic Slate", transparent: bool = False) -> bytes:
@@ -76,7 +88,11 @@ class ExportService:
         slug = sanitize_id(project_name or "diagram").lower()
         ext = fmt.lower().lstrip(".")
         target = self.output_dir / f"{slug}.{ext}"
-        target.write_bytes(payload)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(payload)
+        except OSError:
+            pass
         return target
 
     def _render_pillow_image(

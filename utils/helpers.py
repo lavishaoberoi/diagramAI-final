@@ -24,9 +24,10 @@ def sanitize_id(text: str, prefix: str = "N") -> str:
 
 def escape_mermaid_label(text: str) -> str:
     """Escape characters that break Mermaid node or edge labels."""
-    text = text.replace('"', "'").replace("\n", " ").strip()
-    text = re.sub(r"\s+", " ", text)
-    return text or "Step"
+    text = text.replace('"', "'").replace("\r\n", "\n").strip()
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in text.split("\n")]
+    joined = "<br/>".join(ln for ln in lines if ln)
+    return joined or "Step"
 
 
 def escape_latex(text: str) -> str:

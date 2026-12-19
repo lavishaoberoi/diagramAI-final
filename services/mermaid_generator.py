@@ -114,6 +114,12 @@ class MermaidGenerator:
         right = "o{" if dst_opt else "|{"
         return f"{left}--{right}"
 
+    @staticmethod
+    def _quote_if_needed(label: str) -> str:
+        if any(ch in label for ch in ("(", ")", "[", "]")):
+            return f'"{label}"'
+        return label
+
     def _generate_class(self, nodes: list[DiagramNode], edges: list[DiagramEdge]) -> str:
         lines = ["classDiagram"]
         id_to_cls = {n.id: sanitize_id(n.label.replace(" ", "")) for n in nodes}
@@ -130,7 +136,8 @@ class MermaidGenerator:
             src = id_to_cls.get(edge.source, sanitize_id(edge.source))
             dst = id_to_cls.get(edge.target, sanitize_id(edge.target))
             arrow = "<|--" if edge.style == "inheritance" else "-->"
-            lbl = f" : {escape_mermaid_label(edge.label)}" if edge.label else ""
+            raw_lbl = escape_mermaid_label(edge.label) if edge.label else ""
+            lbl = f" : {self._quote_if_needed(raw_lbl)}" if raw_lbl else ""
             lines.append(f"    {src} {arrow} {dst}{lbl}")
         return "\n".join(lines)
 
@@ -138,7 +145,8 @@ class MermaidGenerator:
         lines = ["sequenceDiagram"]
         for node in nodes:
             kw = "actor" if node.role == "actor" or node.shape == "actor" else "participant"
-            lines.append(f"    {kw} {node.id} as {escape_mermaid_label(node.label)}")
+            lbl = self._quote_if_needed(escape_mermaid_label(node.label))
+            lines.append(f"    {kw} {node.id} as {lbl}")
         for edge in edges:
             arrow = "-->>" if edge.style == "dashed" else "->>"
             lbl = escape_mermaid_label(edge.label or "message")

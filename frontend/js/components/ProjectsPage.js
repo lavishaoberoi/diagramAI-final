@@ -79,7 +79,9 @@ export function ProjectsPage({ onOpenProject, onProjectsChanged, addToast }) {
       { className: "card" },
       h("h2", { style: { margin: "0 0 6px 0" } }, "📁 My Projects"),
       h("p", { style: { margin: "0 0 14px 0", color: "var(--text-secondary)", fontSize: "0.88rem" } },
-        "All projects, prompts, Mermaid source, LaTeX/TikZ source, and export history are stored persistently in local SQLite."
+        dbName === "diagramai.db"
+          ? "All projects, prompts, Mermaid source, LaTeX/TikZ source, and export history are stored persistently in local SQLite."
+          : "Hosted mode active: projects, recent diagrams, and export history are persisted in your browser storage across refreshes."
       ),
       h(
         "div",
@@ -107,7 +109,7 @@ export function ProjectsPage({ onOpenProject, onProjectsChanged, addToast }) {
           h("div", { className: "metric-value" }, exportsList.length)
         ),
         h("div", { className: "metric-card" },
-          h("div", { className: "metric-label" }, "Database Path"),
+          h("div", { className: "metric-label" }, "Storage Backend"),
           h("div", { className: "metric-value", style: { fontSize: "1.05rem" } }, dbName)
         )
       )
@@ -119,79 +121,83 @@ export function ProjectsPage({ onOpenProject, onProjectsChanged, addToast }) {
       ? h("div", { className: "alert alert-info" },
           "No saved projects match your filter yet. Generate a diagram in Studio Workspace and click Save Project."
         )
-      : projects.map((proj) =>
-          h(
-            "div",
-            { key: proj.id, className: "card" },
+      : h(
+          "div",
+          { className: "projects-scroll-container" },
+          projects.map((proj) =>
             h(
               "div",
-              { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", flexWrap: "wrap" } },
+              { key: proj.id, className: "card" },
               h(
                 "div",
-                { style: { flex: 1, minWidth: "240px" } },
-                h("h3", { style: { margin: "0 0 6px 0" } }, proj.name),
+                { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", flexWrap: "wrap" } },
                 h(
                   "div",
-                  { style: { display: "flex", gap: "8px", flexWrap: "wrap", fontSize: "0.78rem", color: "var(--text-secondary)" } },
-                  h("span", { className: "badge badge-accent" }, proj.diagram_type),
-                  h("span", { className: "badge badge-neutral" }, `Direction: ${proj.direction}`),
-                  h("span", { className: "badge badge-neutral" }, `Theme: ${proj.theme}`),
-                  h("span", { className: proj.engine_used === "local_llm" ? "badge badge-llm" : "badge badge-rule" },
-                    proj.engine_used === "local_llm" ? "Local LLM" : "Rule-Based Engine"
-                  ),
-                  h("span", { style: { alignSelf: "center" } }, `Updated: ${proj.updated_at_fmt}`)
-                )
-              ),
-              h(
-                "div",
-                { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-                h("button", { className: "btn btn-primary btn-sm", onClick: () => onOpenProject(proj.id) }, "🚀 Open in Studio"),
-                h("button", { className: "btn btn-sm", onClick: () => handleDuplicate(proj) }, "📋 Duplicate"),
-                h("button", { className: "btn btn-danger btn-sm", onClick: () => handleDelete(proj) }, "🗑️ Delete")
-              )
-            ),
-
-            h(
-              "div",
-              { style: { display: "flex", gap: "8px", marginTop: "12px", alignItems: "center" } },
-              h("input", {
-                className: "input",
-                style: { maxWidth: "360px" },
-                value: renameValues[proj.id] ?? proj.name,
-                onChange: (e) => setRenameValues((prev) => ({ ...prev, [proj.id]: e.target.value })),
-              }),
-              h("button", { className: "btn btn-sm", onClick: () => handleRename(proj) }, "✏️ Rename"),
-              h(
-                "button",
-                {
-                  className: "btn btn-sm",
-                  onClick: () => setExpandedId((id) => (id === proj.id ? null : proj.id)),
-                },
-                expandedId === proj.id ? "▲ Hide Source" : "▼ Inspect Prompt, Mermaid & TikZ"
-              )
-            ),
-
-            expandedId === proj.id &&
-              h(
-                "div",
-                { style: { marginTop: "14px", paddingTop: "14px", borderTop: "1px solid var(--border)" } },
-                h("div", { style: { marginBottom: "10px", fontSize: "0.85rem" } },
-                  h("strong", null, "Original Prompt: "),
-                  proj.prompt || "Template / Edited project"
+                  { style: { flex: 1, minWidth: "240px" } },
+                  h("h3", { style: { margin: "0 0 6px 0" } }, proj.name),
+                  h(
+                    "div",
+                    { style: { display: "flex", gap: "8px", flexWrap: "wrap", fontSize: "0.78rem", color: "var(--text-secondary)" } },
+                    h("span", { className: "badge badge-accent" }, proj.diagram_type),
+                    h("span", { className: "badge badge-neutral" }, `Direction: ${proj.direction}`),
+                    h("span", { className: "badge badge-neutral" }, `Theme: ${proj.theme}`),
+                    h("span", { className: proj.engine_used === "local_llm" ? "badge badge-llm" : "badge badge-rule" },
+                      proj.engine_used === "local_llm" ? "Local LLM" : "Rule-Based Engine"
+                    ),
+                    h("span", { style: { alignSelf: "center" } }, `Updated: ${proj.updated_at_fmt}`)
+                  )
                 ),
                 h(
                   "div",
-                  { className: "split-2" },
-                  h("div", null,
-                    h("div", { className: "label" }, "Mermaid Source"),
-                    h("div", { className: "code-box code-box-compact" }, proj.mermaid_code)
+                  { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+                  h("button", { className: "btn btn-primary btn-sm", onClick: () => onOpenProject(proj.id) }, "🚀 Open in Studio"),
+                  h("button", { className: "btn btn-sm", onClick: () => handleDuplicate(proj) }, "📋 Duplicate"),
+                  h("button", { className: "btn btn-danger btn-sm", onClick: () => handleDelete(proj) }, "🗑️ Delete")
+                )
+              ),
+
+              h(
+                "div",
+                { style: { display: "flex", gap: "8px", marginTop: "12px", alignItems: "center", flexWrap: "wrap" } },
+                h("input", {
+                  className: "input",
+                  style: { maxWidth: "360px" },
+                  value: renameValues[proj.id] ?? proj.name,
+                  onChange: (e) => setRenameValues((prev) => ({ ...prev, [proj.id]: e.target.value })),
+                }),
+                h("button", { className: "btn btn-sm", onClick: () => handleRename(proj) }, "✏️ Rename"),
+                h(
+                  "button",
+                  {
+                    className: "btn btn-sm",
+                    onClick: () => setExpandedId((id) => (id === proj.id ? null : proj.id)),
+                  },
+                  expandedId === proj.id ? "▲ Hide Source" : "▼ Inspect Prompt, Mermaid & TikZ"
+                )
+              ),
+
+              expandedId === proj.id &&
+                h(
+                  "div",
+                  { style: { marginTop: "14px", paddingTop: "14px", borderTop: "1px solid var(--border)" } },
+                  h("div", { style: { marginBottom: "10px", fontSize: "0.85rem" } },
+                    h("strong", null, "Original Prompt: "),
+                    proj.prompt || "Template / Edited project"
                   ),
-                  h("div", null,
-                    h("div", { className: "label" }, "LaTeX / TikZ Source"),
-                    h("div", { className: "code-box code-box-compact" }, highlightCode(proj.tikz_code, "latex"))
+                  h(
+                    "div",
+                    { className: "split-2" },
+                    h("div", null,
+                      h("div", { className: "label" }, "Mermaid Source"),
+                      h("div", { className: "code-box code-box-compact" }, proj.mermaid_code)
+                    ),
+                    h("div", null,
+                      h("div", { className: "label" }, "LaTeX / TikZ Source"),
+                      h("div", { className: "code-box code-box-compact" }, highlightCode(proj.tikz_code, "latex"))
+                    )
                   )
                 )
-              )
+            )
           )
         ),
 
@@ -203,7 +209,7 @@ export function ProjectsPage({ onOpenProject, onProjectsChanged, addToast }) {
         ? h("div", { style: { color: "var(--text-muted)", fontSize: "0.85rem" } }, "No exports recorded yet.")
         : h(
             "div",
-            { style: { overflowX: "auto" } },
+            { className: "export-history-scroll" },
             h(
               "table",
               { className: "data-table" },

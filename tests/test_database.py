@@ -66,6 +66,20 @@ class TestDatabaseManager(unittest.TestCase):
             self.assertEqual(loaded.export_dpi, 300)
             self.assertTrue(loaded.transparent_export)
 
+    def test_record_export_handles_stale_project_id_and_persists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test_exports.db"
+            db = DatabaseManager(db_path=db_path)
+            rec = db.record_export(99999, "Orphaned Diagram", "TEX", "orphaned.tex")
+            self.assertIsNone(rec.project_id)
+            self.assertEqual(rec.export_format, "TEX")
+
+            db_reloaded = DatabaseManager(db_path=db_path)
+            exports = db_reloaded.list_exports()
+            self.assertEqual(len(exports), 1)
+            self.assertEqual(exports[0].project_name, "Orphaned Diagram")
+            self.assertEqual(exports[0].export_format, "TEX")
+
 
 if __name__ == "__main__":
     unittest.main()

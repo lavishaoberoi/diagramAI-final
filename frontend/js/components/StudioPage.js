@@ -237,7 +237,7 @@ export function StudioPage({
   const handleExport = async (fmt) => {
     if (!currentDiagram) return;
     try {
-      const { blob, filename } = await api.exportDiagram(fmt, {
+      const { blob, filename, recordWarning } = await api.exportDiagram(fmt, {
         diagram: currentDiagram,
         theme: diagramTheme,
         dpi: exportDpi,
@@ -247,8 +247,12 @@ export function StudioPage({
         record: true,
       });
       triggerBlobDownload(blob, filename);
-      onExportRecorded?.();
-      addToast(`${fmt.toUpperCase()} exported (${filename}).`, "success");
+      await onExportRecorded?.();
+      if (recordWarning) {
+        addToast(`${fmt.toUpperCase()} exported, but export history failed to record: ${recordWarning}`, "warning");
+      } else {
+        addToast(`${fmt.toUpperCase()} exported (${filename}).`, "success");
+      }
     } catch (err) {
       addToast(err.message, "error");
     }
@@ -557,6 +561,20 @@ export function StudioPage({
               selectedNodeId,
               onSelectNode: setSelectedNodeId,
               onQuickEditNode: handleQuickNodeEdit,
+              onSnapshotExport: async (filename) => {
+                try {
+                  await api.recordExport({
+                    project_id: projectId ?? null,
+                    project_name: projectName || currentDiagram?.title || "diagram",
+                    export_format: "3D PNG",
+                    file_path: filename,
+                  });
+                  await onExportRecorded?.();
+                  addToast(`3D PNG exported (${filename}).`, "success");
+                } catch (err) {
+                  addToast(`3D PNG exported, but failed to record export: ${err.message}`, "warning");
+                }
+              },
             }),
 
           // Tab 2: 2D Vector SVG

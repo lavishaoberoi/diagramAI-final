@@ -321,6 +321,7 @@ export function Diagram3DViewer({
   selectedNodeId,
   onSelectNode,
   onQuickEditNode,
+  onSnapshotExport,
   scrollable = false,
 }) {
   const mountRef = useRef(null);
@@ -967,10 +968,12 @@ export function Diagram3DViewer({
     const renderer = stateRef.current.renderer;
     if (!renderer) return;
     const url = renderer.domElement.toDataURL("image/png");
+    const filename = `${(diagram?.title || "diagram").toLowerCase().replace(/\s+/g, "_")}_3d.png`;
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${(diagram?.title || "diagram").toLowerCase().replace(/\s+/g, "_")}_3d.png`;
+    a.download = filename;
     a.click();
+    onSnapshotExport?.(filename);
   };
 
   const canvasW = scrollable && diagram?.layout

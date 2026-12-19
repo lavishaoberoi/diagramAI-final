@@ -118,7 +118,9 @@ function App() {
       setCurrentProjectId(res.project.id);
       setProjectName(res.project.name);
       if (res.recent_projects) setRecentProjects(res.recent_projects);
-      addToast(`Saved project '${res.project.name}' to SQLite.`, "success");
+      await refreshSidebarLists();
+      const targetLabel = res.storage_mode === "browser" ? "Browser Storage" : "SQLite";
+      addToast(`Saved project '${res.project.name}' to ${targetLabel}.`, "success");
     } catch (err) {
       addToast(err.message, "error");
     }
@@ -284,7 +286,9 @@ function App() {
           compilerStatus,
           settings,
           onDetectCompiler: handleDetectCompiler,
+          projectId: currentProjectId,
           projectName,
+          onExportRecorded: refreshSidebarLists,
           addToast,
         }),
 

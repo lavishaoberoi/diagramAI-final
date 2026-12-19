@@ -29,6 +29,97 @@ class ValidationService:
         "statediagram",
     )
 
+    _ER_CONNECTOR_RE = re.compile(r"[|o\}][|o\}]?(?:--|\.\.)[|o\{][|o\{]?")
+    _PAIR_OPEN_TO_CLOSE = {"[": "]", "{": "}", "(": ")"}
+    _PAIR_CLOSE_TO_OPEN = {"]": "[", "}": "{", ")": "("}
+    _PAIR_NAMES = {
+        "[": "square brackets '[' and ']'",
+        "{": "curly braces '{' and '}'",
+        "(": "parentheses '(' and ')'",
+    }
+
+    @classmethod
+    def _strip_mermaid_comment(cls, line: str) -> str:
+        """Strip %% comments outside double-quoted strings."""
+        in_quotes = False
+        i = 0
+        while i < len(line):
+            ch = line[i]
+            if ch == '"' and (i == 0 or line[i - 1] != "\\"):
+                in_quotes = not in_quotes
+            elif not in_quotes and line[i : i + 2] == "%%":
+                return line[:i]
+            i += 1
+        return line
+
+    @classmethod
+    def _scan_mermaid_block(cls, lines: list[str], first_lower: str) -> tuple[list[str], bool, list[str]]:
+        """Scan Mermaid block across all lines, ignoring quoted text and comments.
+
+        Returns (errors, unclosed_quote, unclosed_delimiters).
+        """
+        errors: list[str] = []
+        if first_lower.startswith(("flowchart", "graph", "statediagram")):
+            in_quotes = False
+            stack: list[tuple[str, int]] = []
+            for idx, raw_ln in enumerate(lines[1:], start=2):
+                cleaned = cls._strip_mermaid_comment(raw_ln)
+                for i, ch in enumerate(cleaned):
+                    if ch == '"' and (i == 0 or cleaned[i - 1] != "\\"):
+                        in_quotes = not in_quotes
+                        continue
+                    if in_quotes:
+                        continue
+                    if ch in cls._PAIR_OPEN_TO_CLOSE:
+                        stack.append((ch, idx))
+                    elif ch in cls._PAIR_CLOSE_TO_OPEN:
+                        expected_open = cls._PAIR_CLOSE_TO_OPEN[ch]
+                        if stack and stack[-1][0] == expected_open:
+                            stack.pop()
+                        elif any(item[0] == expected_open for item in stack):
+                            # Pop until matching opener
+                            while stack and stack[-1][0] != expected_open:
+                                unclosed_ch, unclosed_ln = stack.pop()
+                                errors.append(f"Line {unclosed_ln}: Unbalanced {cls._PAIR_NAMES[unclosed_ch]}.")
+                            if stack:
+                                stack.pop()
+                        else:
+                            errors.append(f"Line {idx}: Unbalanced {cls._PAIR_NAMES[expected_open]}.")
+            if in_quotes:
+                errors.append("Unclosed double quote in diagram.")
+            unclosed_chars = [ch for ch, _ in stack]
+            for ch, ln_num in stack:
+                errors.append(f"Line {ln_num}: Unbalanced {cls._PAIR_NAMES[ch]}.")
+            return errors, in_quotes, unclosed_chars
+
+        if first_lower.startswith(("erdiagram", "classdiagram")):
+            in_quotes = False
+            brace_depth = 0
+            for idx, raw_ln in enumerate(lines[1:], start=2):
+                cleaned = cls._strip_mermaid_comment(raw_ln)
+                if first_lower.startswith("erdiagram"):
+                    cleaned = cls._ER_CONNECTOR_RE.sub(" ", cleaned)
+                for i, ch in enumerate(cleaned):
+                    if ch == '"' and (i == 0 or cleaned[i - 1] != "\\"):
+                        in_quotes = not in_quotes
+                        continue
+                    if in_quotes:
+                        continue
+                    if ch == "{":
+                        brace_depth += 1
+                    elif ch == "}":
+                        if brace_depth > 0:
+                            brace_depth -= 1
+                        else:
+                            errors.append(f"Line {idx}: Unexpected closing brace '}}' in class/entity block.")
+            if in_quotes:
+                errors.append("Unclosed double quote in diagram.")
+            if brace_depth > 0:
+                errors.append(f"Unbalanced class/entity braces: {brace_depth} unclosed '{{'.")
+            return errors, in_quotes, ["{"] * brace_depth
+
+        return [], False, []
+
     def validate_mermaid(self, code: str) -> ValidationResult:
         errors: list[str] = []
         warnings: list[str] = []
@@ -45,26 +136,14 @@ class ValidationService:
         first = lines[0].strip().lower()
         if not any(first.startswith(h) for h in self._MERMAID_HEADERS):
             errors.append("Missing valid Mermaid diagram header (e.g., 'flowchart TD', 'erDiagram', 'classDiagram', 'sequenceDiagram').")
+            scan_lines = ["flowchart TD", *lines]
+            scan_first = "flowchart td"
+        else:
+            scan_lines = lines
+            scan_first = first
 
-        # Check bracket/brace/paren/quote balance per line (for flowchart/graph)
-        if first.startswith(("flowchart", "graph")):
-            for idx, ln in enumerate(lines[1:], start=2):
-                stripped = ln.strip()
-                if stripped.startswith("%%"):
-                    continue
-                if stripped.count('"') % 2 != 0:
-                    errors.append(f"Line {idx}: Unclosed double quote.")
-                if stripped.count("[") != stripped.count("]"):
-                    errors.append(f"Line {idx}: Unbalanced square brackets '[' and ']'.")
-                if stripped.count("{") != stripped.count("}"):
-                    errors.append(f"Line {idx}: Unbalanced curly braces '{{' and '}}'.")
-                if stripped.count("(") != stripped.count(")"):
-                    errors.append(f"Line {idx}: Unbalanced parentheses '(' and ')'.")
-        elif first.startswith(("erdiagram", "classdiagram")):
-            open_braces = sum(ln.count("{") for ln in lines)
-            close_braces = sum(ln.count("}") for ln in lines)
-            if open_braces != close_braces:
-                errors.append(f"Unbalanced class/entity braces: {open_braces} '{{' vs {close_braces} '}}'.")
+        block_errors, _, _ = self._scan_mermaid_block(scan_lines, scan_first)
+        errors.extend(block_errors)
 
         if len(lines) < 2:
             warnings.append("Diagram contains a header without any nodes or relationships.")
@@ -86,45 +165,46 @@ class ValidationService:
         text = (code or "").strip()
         if not text:
             return 'flowchart TD\n    N1["Start"]'
-        lines = text.splitlines()
+        lines = [ln.rstrip() for ln in text.splitlines()]
         first = lines[0].strip().lower()
         if not any(first.startswith(h) for h in self._MERMAID_HEADERS):
             lines.insert(0, "flowchart TD")
+            first = "flowchart td"
 
-        fixed_lines: list[str] = [lines[0]]
-        is_flow = lines[0].strip().lower().startswith(("flowchart", "graph"))
-        for ln in lines[1:]:
-            s = ln.rstrip()
-            if is_flow:
-                if s.count('"') % 2 != 0:
-                    s += '"'
-                if s.count("[") > s.count("]"):
-                    s += "]" * (s.count("[") - s.count("]"))
-                if s.count("{") > s.count("}"):
-                    s += "}" * (s.count("{") - s.count("}"))
-                if s.count("(") > s.count(")"):
-                    s += ")" * (s.count("(") - s.count(")"))
-            fixed_lines.append(s)
+        non_empty = [ln for ln in lines if ln.strip()]
+        _, in_quotes, unclosed_delims = self._scan_mermaid_block(non_empty, first)
 
-        if lines[0].strip().lower().startswith(("erdiagram", "classdiagram")):
-            joined = "\n".join(fixed_lines)
-            diff = joined.count("{") - joined.count("}")
-            if diff > 0:
-                fixed_lines.extend(["    }" for _ in range(diff)])
+        if first.startswith(("flowchart", "graph", "statediagram")):
+            suffix = ""
+            if in_quotes:
+                suffix += '"'
+            for opener in reversed(unclosed_delims):
+                suffix += self._PAIR_OPEN_TO_CLOSE.get(opener, "")
+            if suffix:
+                for i in range(len(lines) - 1, -1, -1):
+                    if lines[i].strip():
+                        lines[i] = lines[i] + suffix
+                        break
+        elif first.startswith(("erdiagram", "classdiagram")):
+            if in_quotes:
+                for i in range(len(lines) - 1, -1, -1):
+                    if lines[i].strip():
+                        lines[i] = lines[i] + '"'
+                        break
+            if unclosed_delims:
+                lines.extend(["    }" for _ in unclosed_delims])
 
-        return "\n".join(fixed_lines)
+        return "\n".join(lines)
 
     def _quick_mermaid_valid(self, code: str) -> bool:
-        lines = [ln.strip() for ln in code.splitlines() if ln.strip()]
+        lines = [ln.rstrip() for ln in code.splitlines() if ln.strip()]
         if not lines:
             return False
-        if not any(lines[0].lower().startswith(h) for h in self._MERMAID_HEADERS):
+        first = lines[0].strip().lower()
+        if not any(first.startswith(h) for h in self._MERMAID_HEADERS):
             return False
-        if lines[0].lower().startswith(("flowchart", "graph")):
-            for ln in lines[1:]:
-                if ln.count('"') % 2 != 0 or ln.count("[") != ln.count("]") or ln.count("{") != ln.count("}") or ln.count("(") != ln.count(")"):
-                    return False
-        return True
+        errors, _, _ = self._scan_mermaid_block(lines, first)
+        return len(errors) == 0
 
     def validate_tikz(self, code: str) -> ValidationResult:
         errors: list[str] = []
@@ -151,8 +231,9 @@ class ValidationService:
         if r"\end{tikzpicture}" not in text:
             errors.append(r"Missing \end{tikzpicture}.")
 
-        # Check brace balance (ignoring escaped \{ and \})
-        unescaped = re.sub(r"\\[\{\}]", "", text)
+        # Check brace balance (ignoring % comments and escaped \{ and \})
+        no_comments = "\n".join(re.split(r"(?<!\\)%", ln, maxsplit=1)[0] for ln in text.splitlines())
+        unescaped = re.sub(r"\\[\{\}]", "", no_comments)
         open_b = unescaped.count("{")
         close_b = unescaped.count("}")
         if open_b != close_b:

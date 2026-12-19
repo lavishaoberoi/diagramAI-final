@@ -23,7 +23,9 @@ export function LatexPage({
   compilerStatus,
   settings,
   onDetectCompiler,
+  projectId,
   projectName,
+  onExportRecorded,
   addToast,
 }) {
   const code = tikzCode || DEFAULT_FALLBACK_TEX;
@@ -105,10 +107,21 @@ export function LatexPage({
     }
   };
 
-  const handleDownloadTex = () => {
+  const handleDownloadTex = async () => {
     const blob = new Blob([code], { type: "application/x-tex" });
     triggerBlobDownload(blob, `${slug}.tex`);
-    addToast(`Downloaded ${slug}.tex`, "success");
+    try {
+      await api.recordExport({
+        project_id: projectId ?? null,
+        project_name: projectName || "tikz_diagram",
+        export_format: "TEX",
+        file_path: `${slug}.tex`,
+      });
+      await onExportRecorded?.();
+      addToast(`Downloaded ${slug}.tex`, "success");
+    } catch (err) {
+      addToast(`Downloaded ${slug}.tex, but failed to record export: ${err.message}`, "warning");
+    }
   };
 
   const handleCopy = async () => {
@@ -398,7 +411,20 @@ export function LatexPage({
                   "button",
                   {
                     className: "btn btn-primary btn-sm",
-                    onClick: () => triggerBase64Download(compileResult.pdf_base64, "application/pdf", `${slug}_compiled.pdf`),
+                    onClick: async () => {
+                      triggerBase64Download(compileResult.pdf_base64, "application/pdf", `${slug}_compiled.pdf`);
+                      try {
+                        await api.recordExport({
+                          project_id: projectId ?? null,
+                          project_name: projectName || "tikz_diagram",
+                          export_format: "PDF",
+                          file_path: `${slug}_compiled.pdf`,
+                        });
+                        await onExportRecorded?.();
+                      } catch (err) {
+                        addToast(`PDF downloaded, but failed to record export: ${err.message}`, "warning");
+                      }
+                    },
                   },
                   "⬇ Download Compiled PDF"
                 )

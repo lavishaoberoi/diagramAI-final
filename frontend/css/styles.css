@@ -1123,3 +1123,31 @@ body {
   .app-shell { flex-direction: column; }
   .sidebar { width: 100%; height: auto; position: static; }
 }
+
+/* Scrollable My Projects & Export History containers */
+.projects-scroll-container {
+  max-height: 520px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.projects-scroll-container > .card {
+  flex-shrink: 0;
+}
+
+.export-history-scroll {
+  max-height: 280px;
+  overflow-y: auto;
+  overflow-x: auto;
+}
+
+.export-history-scroll .data-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elevated);
+  z-index: 1;
+}
