@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from database.models import DiagramEdge, DiagramNode
-from services.prompt_parser import PromptAnalysis
+from services.prompt_parser import PromptAnalysis, strip_meta_and_style_sections
 from utils.helpers import sanitize_id
 
 
@@ -95,8 +95,90 @@ class EntityExtractor:
             candidate = candidate[:49].rstrip() + "..."
         return candidate[:1].upper() + candidate[1:] if candidate else dtype
 
-    def _clean_phrase_items(self, prompt: str) -> list[str]:
-        text = prompt.strip()
+    @staticmethod
+    def _sanitize_node_label(raw: str, max_len: int = 42) -> str:
+        text = re.sub(r"\s+", " ", (raw or "").strip())
+        # Strip matched outer wrappers repeatedly
+        for open_c, close_c in (("[", "]"), ("(", ")"), ('"', '"'), ("'", "'"), ("**", "**"), ("`", "`")):
+            if text.startswith(open_c) and text.endswith(close_c) and len(text) > len(open_c) + len(close_c):
+                text = text[len(open_c) : len(text) - len(close_c)].strip()
+        # Strip stray unmatched leading/trailing brackets, quotes, and punctuation
+        text = text.strip(" \t\r\n[]()\"'`.,;:-–—")
+        # Remove unbalanced trailing/leading bracket if its partner is missing
+        if text.count("[") != text.count("]"):
+            text = text.replace("[", "").replace("]", "").strip()
+        if text.count("(") != text.count(")"):
+            text = text.replace("(", "").replace(")", "").strip()
+        if text.count('"') % 2 != 0:
+            text = text.replace('"', "").strip()
+        text = re.sub(r"\s+", " ", text).strip()
+        if len(text) > max_len:
+            cut = text[: max_len - 1].rsplit(" ", 1)[0].strip()
+            text = (cut if len(cut) >= 12 else text[: max_len - 1].strip()) + "…"
+        return text
+
+    @staticmethod
+    def _infer_zone(label: str) -> str:
+        low = label.lower()
+        if any(k in low for k in ("user", "client", "input", "request", "ingest", "application")):
+            return "Input"
+        if any(k in low for k in ("preprocess", "sanitiz", "clean", "feature", "token", "extract")):
+            return "Preprocessing"
+        if any(k in low for k in ("retriev", "vector", "rag", "knowledge", "search", "index", "database", "db")):
+            return "Retrieval"
+        if any(k in low for k in ("model", "agent", "llm", "engine", "train", "infer", "classifier", "neural")):
+            return "Model"
+        if any(k in low for k in ("guardrail", "safety", "policy", "threshold", "eval", "gate", "filter", "verif", "check")):
+            return "Guardrails"
+        if any(k in low for k in ("output", "format", "response", "deploy", "publish", "result", "enroll")):
+            return "Output"
+        if any(k in low for k in ("monitor", "log", "telemetry", "feedback", "audit", "observ")):
+            return "Monitoring"
+        return ""
+
+    def _extract_structured_list_items(self, raw_prompt: str) -> list[str]:
+        """Extract explicit node titles from numbered or bulleted lists without splitting descriptions."""
+        if not raw_prompt:
+            return []
+        items: list[str] = []
+        seen: set[str] = set()
+        list_re = re.compile(r"^\s*(?:\d+[.)]|[-*•])\s+(.+)$")
+
+        for raw_ln in raw_prompt.splitlines():
+            m = list_re.match(raw_ln)
+            if not m:
+                continue
+            body = m.group(1).strip()
+            # Prefer explicit bracketed/bold/quoted title before separator: [Title] - description
+            explicit = re.match(
+                r"^(?:\[([^\]]+)\]|\"([^\"]+)\"|\*\*([^*]+)\*\*)\s*(?:[-–—:]\s*.*)?$",
+                body,
+            )
+            if explicit:
+                title = next(g for g in explicit.groups() if g is not None)
+            else:
+                # Split on dash/colon separator only to discard the trailing description
+                parts = re.split(r"\s+(?:[-–—])\s+|:\s+", body, maxsplit=1)
+                title = parts[0]
+
+            cleaned = self._sanitize_node_label(title)
+            if not cleaned:
+                continue
+            norm = cleaned.lower()
+            if norm in {"diagram", "workflow", "pipeline", "system", "architecture", "project", "database"}:
+                continue
+            if norm not in seen:
+                seen.add(norm)
+                items.append(self._title_case(cleaned))
+        return items[:12]
+
+    def _clean_phrase_items(self, prompt: str, raw_prompt: str = "") -> list[str]:
+        filtered_raw = strip_meta_and_style_sections(raw_prompt or prompt)
+        structured = self._extract_structured_list_items(filtered_raw)
+        if len(structured) >= 2:
+            return structured
+
+        text = re.sub(r"\s+", " ", filtered_raw).strip() if filtered_raw else prompt.strip()
         # Look for anchor phrases like "showing ...", "with ...", "covering ...", "from ... to ..."
         anchor = re.search(
             r"\b(?:showing|covering|including|containing|featuring|with|stages|steps|components|entities|layers|from)\b\s+(.+)$",
@@ -119,7 +201,7 @@ class EntityExtractor:
             for pat in _LEADIN_PATTERNS:
                 cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE).strip()
             cleaned = re.sub(r"^(?:a|an|the|final|initial)\s+", "", cleaned, flags=re.IGNORECASE).strip()
-            # Keep short readable phrases
+            cleaned = self._sanitize_node_label(cleaned)
             words = cleaned.split()
             if not words:
                 continue
@@ -131,7 +213,7 @@ class EntityExtractor:
             if norm not in seen:
                 seen.add(norm)
                 items.append(self._title_case(cleaned))
-        return items
+        return items[:12]
 
     @staticmethod
     def _title_case(text: str) -> str:
@@ -159,7 +241,7 @@ class EntityExtractor:
         return candidate
 
     def _extract_sequential_flow(self, analysis: PromptAnalysis, dtype: str) -> tuple[list[DiagramNode], list[DiagramEdge]]:
-        items = self._clean_phrase_items(analysis.cleaned_prompt)
+        items = self._clean_phrase_items(analysis.cleaned_prompt, analysis.raw_prompt)
         if len(items) < 3:
             items = self._default_items_for_type(dtype, analysis.cleaned_prompt)
 
@@ -170,13 +252,15 @@ class EntityExtractor:
         # Add Start node for Flowcharts if not already explicit
         if dtype == "Flowchart" and not any(w in items[0].lower() for w in ("start", "begin", "submit", "application", "input")):
             start_id = self._unique_id("Start", used_ids)
-            nodes.append(DiagramNode(id=start_id, label="Start", shape="round", role="terminal"))
+            nodes.append(DiagramNode(id=start_id, label="Start", shape="round", role="terminal", group="Input"))
 
         for idx, item in enumerate(items):
             lower = item.lower()
             is_first = idx == 0 and not nodes
             is_last = idx == len(items) - 1
             if any(k in lower for k in _DECISION_KEYWORDS) and dtype in {"Flowchart", "Process Flow Diagram", "Research Methodology Diagram"}:
+                shape, role = "diamond", "decision"
+            elif dtype == "Machine Learning Pipeline" and any(k in lower for k in ("threshold", "gate", "decision")):
                 shape, role = "diamond", "decision"
             elif any(k in lower for k in _DATA_KEYWORDS):
                 shape, role = "cylinder", "data"
@@ -186,42 +270,70 @@ class EntityExtractor:
                 shape, role = "rect", "process"
 
             nid = self._unique_id(item, used_ids)
-            nodes.append(DiagramNode(id=nid, label=item, shape=shape, role=role))
+            nodes.append(DiagramNode(id=nid, label=item, shape=shape, role=role, group=self._infer_zone(item)))
 
         if dtype == "Flowchart" and nodes[-1].role != "terminal":
             end_id = self._unique_id("Complete", used_ids)
-            nodes.append(DiagramNode(id=end_id, label="Complete", shape="round", role="terminal"))
+            nodes.append(DiagramNode(id=end_id, label="Complete", shape="round", role="terminal", group="Output"))
 
         # Connect sequential flow and add decision branches where diamonds exist
         for i in range(len(nodes) - 1):
             curr = nodes[i]
             nxt = nodes[i + 1]
             if curr.role == "decision":
-                edges.append(DiagramEdge(source=curr.id, target=nxt.id, label="Yes / Pass", style="solid"))
-                # Add a realistic negative/retry branch
-                reject_label = "Revise / Resubmit" if i > 0 else "Rejected / Notify"
+                pass_label = "Meets Threshold" if "threshold" in curr.label.lower() or "eval" in curr.label.lower() else "Yes / Pass"
+                edges.append(DiagramEdge(source=curr.id, target=nxt.id, label=pass_label, style="solid"))
                 if "admission" in analysis.cleaned_prompt.lower() or "eligib" in curr.label.lower():
                     reject_id = self._unique_id(f"Reject_{curr.id}", used_ids)
-                    nodes.append(DiagramNode(id=reject_id, label="Notify Rejection", shape="round", role="terminal"))
+                    nodes.append(DiagramNode(id=reject_id, label="Notify Rejection", shape="round", role="terminal", group="Output"))
                     edges.append(DiagramEdge(source=curr.id, target=reject_id, label="No", style="dashed"))
                 elif i > 0:
-                    edges.append(DiagramEdge(source=curr.id, target=nodes[i - 1].id, label="No / Retry", style="dashed"))
+                    edges.append(
+                        DiagramEdge(
+                            source=curr.id,
+                            target=nodes[i - 1].id,
+                            label="No / Retry",
+                            style="dashed",
+                            metadata={"branch_type": "feedback"},
+                        )
+                    )
             else:
-                edge_label = ""
-                if dtype == "Machine Learning Pipeline" and "evaluation" in curr.label.lower():
-                    edge_label = "Meets Threshold"
-                edges.append(DiagramEdge(source=curr.id, target=nxt.id, label=edge_label, style="solid"))
+                edges.append(DiagramEdge(source=curr.id, target=nxt.id, label="", style="solid"))
 
         # Add feedback loop for ML / Research / SDLC
         if dtype == "Machine Learning Pipeline" and len(nodes) >= 4:
-            eval_node = next((n for n in nodes if "eval" in n.label.lower() or "test" in n.label.lower()), None)
-            train_node = next((n for n in nodes if "train" in n.label.lower() or "feature" in n.label.lower()), None)
+            eval_node = next((n for n in nodes if "eval" in n.label.lower() or "test" in n.label.lower() or "monitor" in n.label.lower()), None)
+            train_node = next((n for n in nodes if "train" in n.label.lower() or "model" in n.label.lower() or "feature" in n.label.lower()), None)
             if eval_node and train_node and eval_node.id != train_node.id:
-                edges.append(DiagramEdge(source=eval_node.id, target=train_node.id, label="Tune / Iterate", style="dashed"))
+                edges.append(
+                    DiagramEdge(
+                        source=eval_node.id,
+                        target=train_node.id,
+                        label="Tune / Retrain",
+                        style="dashed",
+                        metadata={"branch_type": "feedback"},
+                    )
+                )
         elif dtype == "Research Methodology Diagram" and len(nodes) >= 4:
-            edges.append(DiagramEdge(source=nodes[-1].id, target=nodes[1].id, label="Refine Hypothesis", style="dashed"))
+            edges.append(
+                DiagramEdge(
+                    source=nodes[-1].id,
+                    target=nodes[1].id,
+                    label="Refine Hypothesis",
+                    style="dashed",
+                    metadata={"branch_type": "feedback"},
+                )
+            )
         elif dtype == "Software Development Lifecycle Diagram" and len(nodes) >= 4:
-            edges.append(DiagramEdge(source=nodes[-1].id, target=nodes[0].id, label="Next Iteration", style="dashed"))
+            edges.append(
+                DiagramEdge(
+                    source=nodes[-1].id,
+                    target=nodes[0].id,
+                    label="Next Iteration",
+                    style="dashed",
+                    metadata={"branch_type": "feedback"},
+                )
+            )
 
         return nodes, edges
 
@@ -407,7 +519,7 @@ class EntityExtractor:
         return nodes, edges
 
     def _extract_architecture(self, analysis: PromptAnalysis, dtype: str) -> tuple[list[DiagramNode], list[DiagramEdge]]:
-        items = self._clean_phrase_items(analysis.cleaned_prompt)
+        items = self._clean_phrase_items(analysis.cleaned_prompt, analysis.raw_prompt)
         if len(items) < 3:
             items = self._default_items_for_type(dtype, analysis.cleaned_prompt)
 
@@ -419,12 +531,12 @@ class EntityExtractor:
                 shape, role = "cylinder", "data"
             elif any(k in low for k in _ACTOR_KEYWORDS):
                 shape, role = "round", "actor"
-            elif any(k in low for k in ("gateway", "router", "balancer", "firewall", "proxy")):
+            elif any(k in low for k in ("gateway", "router", "balancer", "firewall", "proxy", "threshold", "gate")):
                 shape, role = "diamond", "decision"
             else:
                 shape, role = "rect", "process"
             nid = self._unique_id(item, used_ids)
-            nodes.append(DiagramNode(id=nid, label=item, shape=shape, role=role))
+            nodes.append(DiagramNode(id=nid, label=item, shape=shape, role=role, group=self._infer_zone(item)))
 
         edges: list[DiagramEdge] = []
         # Connect processing spine + link data stores from orchestrator/service nodes

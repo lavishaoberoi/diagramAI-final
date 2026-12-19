@@ -63,6 +63,56 @@ class TestGenerationPipeline(unittest.TestCase):
             self.assertIn(r"\end{tikzpicture}", diagram.tikz_code)
             self.assertIn("</svg>", diagram.svg_content)
 
+    def test_complex_multisection_ai_pipeline_prompt(self) -> None:
+        prompt = """Design a clean AI Pipeline & Agent Architecture diagram.
+
+Purpose & Scope:
+Show end-to-end flow from user input to monitored output.
+
+Nodes to Include:
+1. [User / Client Input] - Web app, mobile, or API request
+2. [Preprocessing & Validation] - Sanitization, schema check, PII masking
+3. [Retrieval / Vector DB] - (e.g., Pinecone/FAISS) semantic search
+4. [Model / Agent Engine] - LLM, vision model, or classifier
+5. [Evaluation / Threshold Gate] - Quality score check
+6. [Guardrails & Safety] - Policy & hallucination filter
+7. [Output & Formatting] - Structured JSON/UI response
+8. [Monitoring & Logging] - Telemetry, latency, and feedback loop
+
+Visual Style:
+- Modern look on a white background
+- One primary accent (#2563EB or #0EA5E9)
+- Soft pastel tints for each zone
+- Rounded rectangles for services, cylinders for databases/vector stores
+- Dashed borders for external APIs
+- Sans-serif typography
+- Orthogonal connectors
+- Include a compact legend for line styles
+"""
+        diagram = self.generator.generate_from_prompt(
+            prompt,
+            diagram_type="Auto-Detect",
+            engine_preference="rule_based",
+        )
+        labels = [n.label for n in diagram.nodes]
+        # 1. Zero style/layout instructions appear as nodes
+        joined_labels = " | ".join(labels).lower()
+        for forbidden in ("2563eb", "pastel", "sans-serif", "orthogonal", "legend", "modern look", "dashed border", "rounded rectangle"):
+            self.assertNotIn(forbidden, joined_labels)
+        # 2. Clean node count and no broken unmatched brackets/quotes
+        self.assertEqual(len(diagram.nodes), 8, f"Unexpected node list: {labels}")
+        for lbl in labels:
+            self.assertEqual(lbl.count("["), lbl.count("]"), f"Unbalanced [] in {lbl}")
+            self.assertEqual(lbl.count("("), lbl.count(")"), f"Unbalanced () in {lbl}")
+            self.assertEqual(lbl.count('"') % 2, 0, f"Unbalanced quotes in {lbl}")
+        self.assertEqual(diagram.validation_warnings, [])
+        # 3. 'Meets Threshold' only attached to a decision diamond (never to non-decision nodes)
+        node_map = {n.id: n for n in diagram.nodes}
+        for e in diagram.edges:
+            if e.label in {"Meets Threshold", "PASS", "FAIL", "Yes / Pass"}:
+                src = node_map[e.source]
+                self.assertEqual(src.role, "decision", f"Conditional edge '{e.label}' attached to non-decision node '{src.label}'")
+
 
 if __name__ == "__main__":
     unittest.main()

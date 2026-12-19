@@ -216,9 +216,9 @@ def normalize_layout_bounds(
     layout: object,
     *,
     is_crows_foot: bool = False,
-    min_margin_x: float = 54.0,
-    min_top_y: float = 84.0,
-    min_bottom_margin: float = 48.0,
+    min_margin_x: float = 80.0,
+    min_top_y: float = 88.0,
+    min_bottom_margin: float = 68.0,
 ) -> None:
     """Shift coordinates and expand canvas width/height so zero nodes or labels are clipped."""
     nodes = list(getattr(layout, "nodes", {}).values())
@@ -260,5 +260,5 @@ def normalize_layout_bounds(
         max_x += shift_x
         max_y += shift_y
 
-    layout.width = max(float(getattr(layout, "width", 640.0)), max_x + min_margin_x)
+    layout.width = max(float(getattr(layout, "width", 640.0)), max_x + min_margin_x + 24.0)
     layout.height = max(float(getattr(layout, "height", 400.0)), max_y + min_bottom_margin)

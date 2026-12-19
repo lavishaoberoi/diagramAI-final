@@ -950,18 +950,23 @@ class LayoutService:
 
         # Explicit feedback loop routed cleanly outside node bounding corridor
         if is_feedback:
-            if abs(dx) >= abs(dy) and dx < 0:
-                p0 = (sp.cx, sp.y + sp.h)
-                p3 = (tp.cx, tp.y + tp.h)
-                max_bot = max(b.y + b.h for b in all_boxes)
-                drop = max(sp.y + sp.h, tp.y + tp.h, max_bot) + 44.0 + (edge_idx % 3) * 22.0
-                p1 = (sp.cx, drop)
-                p2 = (tp.cx, drop)
-                return [p0, p1, p2, p3], ((p1[0] + p2[0]) / 2.0, drop - 18.0), "feedback"
+            max_bot = max(b.y + b.h for b in all_boxes)
+            drop = max(sp.y + sp.h, tp.y + tp.h, max_bot) + 48.0 + (edge_idx % 3) * 22.0
+            p0_bot = (sp.cx, sp.y + sp.h)
+            p1_bot = (sp.cx, drop)
+            p2_bot = (tp.cx, drop)
+            p3_bot = (tp.cx, tp.y + tp.h)
+            hits_row = any(
+                b.node.id not in {sp.node.id, tp.node.id}
+                and (self._segment_hits_box(p0_bot, p1_bot, b) or self._segment_hits_box(p2_bot, p3_bot, b))
+                for b in all_boxes
+            )
+            if abs(dx) >= abs(dy) and dx < 0 and not hits_row:
+                return [p0_bot, p1_bot, p2_bot, p3_bot], ((p1_bot[0] + p2_bot[0]) / 2.0, drop - 18.0), "feedback"
             p0 = (sp.x + sp.w, sp.cy)
             p3 = (tp.x + tp.w, tp.cy)
             max_right = max(b.x + b.w for b in all_boxes)
-            side_x = max(sp.x + sp.w, tp.x + tp.w, max_right) + 54.0 + (edge_idx % 3) * 22.0
+            side_x = max(sp.x + sp.w, tp.x + tp.w, max_right) + 64.0 + (edge_idx % 3) * 24.0
             p1 = (side_x, sp.cy)
             p2 = (side_x, tp.cy)
             return [p0, p1, p2, p3], (side_x + 28.0, (sp.cy + tp.cy) / 2.0), "feedback"

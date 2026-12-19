@@ -21,6 +21,112 @@ class PromptAnalysis:
     clauses: list[str] = field(default_factory=list)
     has_branches: bool = False
     domain_hints: list[str] = field(default_factory=list)
+    raw_prompt: str = ""
+
+
+_META_SECTION_HEADERS = (
+    "visual style",
+    "layout & structure",
+    "layout and structure",
+    "layout",
+    "palette",
+    "color system",
+    "color palette",
+    "colors",
+    "typography",
+    "font",
+    "fonts",
+    "shapes",
+    "shape system",
+    "legend",
+    "purpose & scope",
+    "purpose and scope",
+    "purpose",
+    "scope",
+    "audience",
+    "viewpoint",
+    "goal",
+    "goals",
+    "styling",
+    "style",
+    "aesthetics",
+    "design notes",
+    "connectors",
+    "line styles",
+)
+
+_STRUCTURAL_SECTION_HEADERS = (
+    "nodes to include",
+    "core components to include",
+    "components to include",
+    "nodes",
+    "components",
+    "core components",
+    "stages",
+    "steps",
+    "pipeline",
+    "pipeline stages",
+    "zones",
+    "layers",
+    "entities",
+    "classes",
+    "actors",
+    "workflow",
+    "architecture",
+    "flow",
+    "relationships",
+    "edges",
+    "connections",
+)
+
+_STYLE_SENTENCE_RE = re.compile(
+    r"#[0-9a-fA-F]{3,8}\b|"
+    r"\b(?:pastel\s+tint|sans-serif|serif\s+font|typography|orthogonal\s+connector|"
+    r"dashed\s+border|compact\s+legend|rounded\s+rectangle|cylinders?\s+for\s+database|"
+    r"white\s+background|dark\s+background|modern\s+look|primary\s+accent|"
+    r"color-coded|line\s+styles?|solid\s+lines?\s+for|dashed\s+lines?\s+for|"
+    r"font\s+size|aspect\s+ratio)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def strip_meta_and_style_sections(text: str) -> str:
+    """Remove visual/style/meta sections and styling-rule sentences from a prompt."""
+    if not text:
+        return ""
+    kept_lines: list[str] = []
+    in_meta_section = False
+
+    for raw_ln in text.splitlines():
+        stripped = raw_ln.strip()
+        if not stripped:
+            if not in_meta_section:
+                kept_lines.append("")
+            continue
+
+        # Normalize potential markdown heading/bold prefix for header detection
+        header_cand = re.sub(r"^[#*\-\s]+", "", stripped)
+        header_cand_clean = re.sub(r"[*_`]+", "", header_cand).strip()
+        header_lower = header_cand_clean.rstrip(":").strip().lower()
+
+        is_colon_header = header_cand_clean.endswith(":") and len(header_lower.split()) <= 5
+        if header_lower in _META_SECTION_HEADERS and (is_colon_header or stripped.startswith("#") or len(header_cand_clean.split()) <= 4):
+            in_meta_section = True
+            continue
+        if header_lower in _STRUCTURAL_SECTION_HEADERS and (is_colon_header or stripped.startswith("#") or len(header_cand_clean.split()) <= 4):
+            in_meta_section = False
+            kept_lines.append(stripped)
+            continue
+
+        if in_meta_section:
+            continue
+
+        if _STYLE_SENTENCE_RE.search(stripped):
+            continue
+
+        kept_lines.append(raw_ln.rstrip())
+
+    return "\n".join(kept_lines).strip()
 
 
 _TYPE_RULES: dict[str, dict[str, object]] = {
@@ -125,7 +231,9 @@ class PromptParser:
     """Analyzes natural-language descriptions to detect diagram type, clauses, and structure."""
 
     def parse(self, prompt: str) -> PromptAnalysis:
-        cleaned = re.sub(r"\s+", " ", (prompt or "").strip())
+        filtered_raw = strip_meta_and_style_sections(prompt or "")
+        effective_raw = filtered_raw if filtered_raw.strip() else (prompt or "").strip()
+        cleaned = re.sub(r"\s+", " ", effective_raw.strip())
         lower = cleaned.lower()
 
         scores: dict[str, float] = {dtype: 0.0 for dtype in DIAGRAM_TYPES}
@@ -186,6 +294,7 @@ class PromptParser:
             clauses=clauses,
             has_branches=has_branches,
             domain_hints=domain_hints,
+            raw_prompt=effective_raw,
         )
 
     @staticmethod
