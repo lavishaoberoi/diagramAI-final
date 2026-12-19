@@ -138,7 +138,7 @@ class ExportService:
 
         font_title = self._load_font(int(16 * scale), bold=True)
         font_sub = self._load_font(int(11 * scale), bold=False)
-        font_node = self._load_font(int(12 * scale), bold=True)
+        font_node = self._load_font(int(13.5 * scale), bold=True)
         font_small = self._load_font(int(10.5 * scale), bold=False)
 
         draw.text((28 * scale, 18 * scale), diagram.title, fill=self._hex_to_rgba(theme["text"]), font=font_title)
@@ -418,7 +418,7 @@ class ExportService:
         max_chars: int = 20,
     ) -> None:
         lines = wrap_label(text, max_chars=max_chars)
-        line_h = 16.0 * scale
+        line_h = 18.0 * scale
         start_y = cy - ((len(lines) - 1) * line_h) / 2.0
         for idx, line in enumerate(lines):
             bbox = draw.textbbox((0, 0), line, font=font)

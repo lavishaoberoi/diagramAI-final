@@ -617,7 +617,11 @@ export function StudioPage({
                   { key: node.id, className: "editor-row node-row" },
                   h("div", null,
                     h("label", { className: "label" }, "ID"),
-                    h("div", { style: { fontFamily: "var(--font-mono)", fontWeight: 700, padding: "8px 0" } }, node.id)
+                    h(
+                      "div",
+                      { className: "node-id-value", title: node.id },
+                      h("span", { className: "node-id-text" }, node.id)
+                    )
                   ),
                   h("div", null,
                     h("label", { className: "label" }, "Label"),

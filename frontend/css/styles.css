@@ -1044,17 +1044,41 @@ body {
 /* Node / Edge Editor Rows */
 .editor-row {
   display: grid;
-  gap: 10px;
+  gap: 10px 12px;
   align-items: end;
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
   margin-bottom: 8px;
+  overflow-x: auto;
 }
 
-.node-row { grid-template-columns: 74px 2fr 1.2fr 1.1fr auto; }
-.edge-row { grid-template-columns: 1.2fr 1.2fr 1.6fr 1.1fr auto; }
+.editor-row > div {
+  min-width: 0;
+}
+
+.node-row { grid-template-columns: minmax(120px, 1.5fr) minmax(0, 2.6fr) minmax(110px, 1.4fr) minmax(110px, 1.3fr) auto; }
+.edge-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 1.1fr) auto; }
+
+.node-id-value {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.84rem;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.node-id-text {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* Export Grid */
 .export-btn-grid {

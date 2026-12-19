@@ -593,11 +593,41 @@ class LayoutService:
                 row_nodes = by_layer[l_idx]
                 rw = sum(dims[n.id][0] for n in row_nodes) + max(0, len(row_nodes) - 1) * gap_x
                 cur_x = (total_w - rw) / 2.0
+                row_xs: list[float] = []
                 for n in row_nodes:
                     nw, nh = dims[n.id]
-                    ny = cur_y + (lh - nh) / 2.0
-                    positioned[n.id] = PositionedNode(node=n, x=cur_x, y=ny, w=nw, h=nh)
+                    row_xs.append(cur_x)
                     cur_x += nw + gap_x
+
+                # Align branch column nodes directly under their single parent's center axis
+                if len(row_nodes) >= 2:
+                    aligned_xs: list[float] = []
+                    can_align = True
+                    for idx_n, n in enumerate(row_nodes):
+                        nw, _ = dims[n.id]
+                        parents = [
+                            positioned[e.source]
+                            for e in edges
+                            if e.target == n.id
+                            and e.source in positioned
+                            and (e.metadata or {}).get("branch_type", "") != "feedback"
+                        ]
+                        if len(parents) == 1 and len(adj.get(parents[0].node.id, [])) == 1:
+                            aligned_xs.append(parents[0].cx - nw / 2.0)
+                        else:
+                            aligned_xs.append(row_xs[idx_n])
+                    for idx_n in range(len(aligned_xs) - 1):
+                        nw_curr = dims[row_nodes[idx_n].id][0]
+                        if aligned_xs[idx_n] + nw_curr + gap_x * 0.45 > aligned_xs[idx_n + 1]:
+                            can_align = False
+                            break
+                    if can_align:
+                        row_xs = aligned_xs
+
+                for n, nx in zip(row_nodes, row_xs):
+                    nw, nh = dims[n.id]
+                    ny = cur_y + (lh - nh) / 2.0
+                    positioned[n.id] = PositionedNode(node=n, x=nx, y=ny, w=nw, h=nh)
                 cur_y += lh + gap_y
             total_h = max(440.0, cur_y + 56.0)
 
@@ -665,7 +695,7 @@ class LayoutService:
             is_er=is_er,
             er_notation=er_notation,
         )
-        normalize_layout_bounds(layout, is_crows_foot=is_crows_foot, min_margin_x=56.0, min_top_y=88.0)
+        normalize_layout_bounds(layout, is_crows_foot=is_crows_foot, min_margin_x=88.0, min_top_y=88.0)
         return layout
 
     @staticmethod
@@ -971,7 +1001,7 @@ class LayoutService:
             p2 = (side_x, tp.cy)
             return [p0, p1, p2, p3], (side_x + 28.0, (sp.cy + tp.cy) / 2.0), "feedback"
 
-        if abs(dx) >= abs(dy):
+        if abs(dx) >= abs(dy) and (dx >= 0 or dy <= 30.0):
             if dx >= 0:
                 sy = max(sp.y + 18.0, min(sp.y + sp.h - 18.0, sp.cy + out_spread))
                 ty = max(tp.y + 18.0, min(tp.y + tp.h - 18.0, tp.cy + in_spread))
@@ -1605,10 +1635,10 @@ class LayoutService:
     @staticmethod
     def _svg_text_lines(label: str, cx: float, cy: float, color: str, max_chars: int = 22) -> list[str]:
         lines = wrap_label(label, max_chars=max_chars)
-        line_h = 16.5
-        start_y = cy - ((len(lines) - 1) * line_h) / 2.0 + 4.5
+        line_h = 18.0
+        start_y = cy - ((len(lines) - 1) * line_h) / 2.0 + 4.8
         return [
-            f'<text x="{cx:.1f}" y="{start_y + i * line_h:.1f}" font-size="12.5" font-weight="600" text-anchor="middle" fill="{color}">{html.escape(line)}</text>'
+            f'<text x="{cx:.1f}" y="{start_y + i * line_h:.1f}" font-size="13.5" font-weight="600" text-anchor="middle" fill="{color}">{html.escape(line)}</text>'
             for i, line in enumerate(lines)
         ]
 
