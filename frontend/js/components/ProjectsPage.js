@@ -226,7 +226,7 @@ export function ProjectsPage({ onOpenProject, onProjectsChanged, addToast }) {
                   h("tr", { key: e.id },
                     h("td", null, h("span", { className: "badge badge-accent" }, e.export_format)),
                     h("td", null, e.project_name),
-                    h("td", { style: { fontFamily: "var(--font-mono)", fontSize: "0.75rem" } }, e.file_path || "Browser Download"),
+                    h("td", { style: { fontFamily: "var(--font-mono)", fontSize: "0.75rem", wordBreak: "break-word", overflowWrap: "anywhere" } }, e.file_path || "Browser Download"),
                     h("td", null, e.created_at_fmt)
                   )
                 )

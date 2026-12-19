@@ -83,8 +83,8 @@ export const api = {
 
     if (storageMode === "browser") {
       const [recent_projects, recent_exports, savedSettings] = await Promise.all([
-        browserStorage.listProjects("", 5),
-        browserStorage.listExports(4),
+        browserStorage.listProjects("", 20),
+        browserStorage.listExports(20),
         browserStorage.getSettings(),
       ]);
       return {

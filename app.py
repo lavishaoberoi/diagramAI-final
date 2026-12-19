@@ -240,8 +240,8 @@ def api_bootstrap() -> Any:
             "install_instructions": compilation_service.get_install_instructions(),
         }
     )
-    recent_projects = [_serialize_project(p) for p in db.list_recent_projects(limit=5)]
-    recent_exports = [_serialize_export(e) for e in db.list_exports(limit=4)]
+    recent_projects = [_serialize_project(p) for p in db.list_recent_projects(limit=20)]
+    recent_exports = [_serialize_export(e) for e in db.list_exports(limit=20)]
     return jsonify(
         {
             "app": {
@@ -465,7 +465,7 @@ def api_record_export() -> Any:
     return jsonify(
         {
             "export": _serialize_export(rec),
-            "recent_exports": [_serialize_export(e) for e in db.list_exports(limit=4)],
+            "recent_exports": [_serialize_export(e) for e in db.list_exports(limit=20)],
         }
     )
 
@@ -513,7 +513,7 @@ def api_save_project() -> Any:
     return jsonify(
         {
             "project": _serialize_project(saved),
-            "recent_projects": [_serialize_project(p) for p in db.list_recent_projects(limit=5)],
+            "recent_projects": [_serialize_project(p) for p in db.list_recent_projects(limit=20)],
         }
     )
 

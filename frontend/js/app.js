@@ -44,8 +44,8 @@ function App() {
   const refreshSidebarLists = useCallback(async () => {
     try {
       const data = await api.listProjects("");
-      setRecentProjects((data.projects || []).slice(0, 5));
-      setRecentExports((data.exports || []).slice(0, 4));
+      setRecentProjects((data.projects || []).slice(0, 20));
+      setRecentExports((data.exports || []).slice(0, 20));
     } catch {
       // ignore background refresh error
     }

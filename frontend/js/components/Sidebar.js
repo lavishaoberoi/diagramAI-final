@@ -110,7 +110,7 @@ export function Sidebar({
                 onClick: () => onOpenProject(proj.id),
               },
               h("span", { className: "name" }, `📄 ${proj.name}`),
-              h("span", { style: { fontSize: "0.68rem", color: "var(--text-muted)" } }, proj.direction)
+              h("span", { style: { fontSize: "0.68rem", color: "var(--text-muted)", flexShrink: 0 } }, proj.direction)
             )
           )
     ),
@@ -119,7 +119,7 @@ export function Sidebar({
     h("div", { className: "sidebar-section-label" }, "Export History"),
     h(
       "div",
-      null,
+      { className: "export-mini-list" },
       !recentExports || recentExports.length === 0
         ? h("div", { style: { fontSize: "0.78rem", color: "var(--text-muted)", padding: "2px 8px" } }, "No exports recorded yet.")
         : recentExports.map((exp) =>
