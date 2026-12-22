@@ -393,6 +393,12 @@ class ExportService:
             poly = [(cx, y), (x + w, cy), (cx, y + h), (x, cy)]
             draw.polygon(poly, fill=fill, outline=stroke, width=sw)
             self._draw_wrapped_text(draw, n.label, cx, cy, text_col, font_node, scale, max_chars=17)
+        elif n.shape == "queue":
+            draw.rounded_rectangle([x, y, x + w, y + h], radius=10 * scale, fill=fill, outline=stroke, width=sw)
+            pad_q = 14 * scale
+            draw.line([(x + pad_q, y + 6 * scale), (x + pad_q, y + h - 6 * scale)], fill=stroke, width=max(1, int(scale)))
+            draw.line([(x + w - pad_q, y + 6 * scale), (x + w - pad_q, y + h - 6 * scale)], fill=stroke, width=max(1, int(scale)))
+            self._draw_wrapped_text(draw, n.label, cx, cy, text_col, font_node, scale, max_chars=19)
         elif n.shape == "cylinder" or n.role == "data":
             ry = 9.0 * scale
             draw.rectangle([x, y + ry, x + w, y + h - ry], fill=fill)

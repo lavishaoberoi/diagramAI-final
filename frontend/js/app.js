@@ -106,7 +106,7 @@ function App() {
 
   const handleUpdateDiagram = (diagram, opts = {}) => {
     setCurrentDiagram(diagram);
-    if (diagram?.diagram_type) setSelectedDiagramType(diagram.diagram_type);
+    if (opts.syncType && diagram?.diagram_type) setSelectedDiagramType(diagram.diagram_type);
     if (diagram?.tikz_code) setTikzEditorCode(diagram.tikz_code);
     if (opts.suggestName) setProjectName(opts.suggestName);
   };

@@ -255,9 +255,17 @@ class PromptParser:
         # Structural nudges
         if re.search(r"\bwith\s+[A-Z]\w+(?:\s*,\s*[A-Z]\w+){2,}", cleaned) and "database" in lower:
             scores["Entity Relationship Diagram"] += 3.5
-        if "->" in cleaned or "then" in lower or "from " in lower and " to " in lower:
+        if re.search(r"[A-Za-z_]+\s*\([^)]*_(?:id|key)\b", cleaned):
+            scores["Entity Relationship Diagram"] += 5.0
+        if "->" in cleaned or "then" in lower or ("from " in lower and " to " in lower):
             scores["Flowchart"] += 0.8
             scores["Process Flow Diagram"] += 0.5
+        if any(tok in lower for tok in ("decision:", "yes:", "no:", "loop back to")):
+            scores["Flowchart"] += 6.0
+        if any(tok in lower for tok in ("transformer", "self-attention", "multi-head attention", "layer norm", "residual", "feed forward")):
+            scores["Neural Network Architecture"] += 6.0
+        if any(tok in lower for tok in ("websocket", "pub/sub", "mongodb", "redis", "api gateway", "microservice", "ride matching")):
+            scores["System Architecture Diagram"] += 6.0
         if "deep learning" in lower and ("research" in lower or "methodology" in lower):
             scores["Research Methodology Diagram"] += 3.0
 

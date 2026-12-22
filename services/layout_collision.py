@@ -182,29 +182,30 @@ def _generate_label_candidates(
         nx, ny = -nx, -ny
 
     mx, my = (p0[0] + p1[0]) / 2.0, (p0[1] + p1[1]) / 2.0
-    base_off = 22.0 if is_crows_foot else 20.0
+    base_off = 22.0 if is_crows_foot else 16.0
 
     candidates: list[tuple[float, float]] = []
-    # 1. Clean perpendicular offsets around midpoint (never sitting on top of the line)
-    for mult in (1.0, -1.0, 1.75, -1.75, 2.6, -2.6, 3.5, -3.5):
+    # 1. Clean perpendicular offsets tightly anchored around the segment midpoint
+    mults = (1.0, -1.0, 1.65, -1.65, 2.4, -2.4, 3.2, -3.2) if is_crows_foot else (0.9, -0.9, 1.5, -1.5, 2.2, -2.2, 2.9, -2.9)
+    for mult in mults:
         off = base_off * mult
         candidates.append((mx + nx * off, my + ny * off))
 
-    # 2. Shifted along the segment (35% / 65%) and corridor nudges for long labels or tight vertical spans
-    for t in (0.35, 0.65, 0.22, 0.78):
+    # 2. Small along-segment shifts near the midpoint (never floating far away from the line)
+    for t in (0.38, 0.62, 0.25, 0.75):
         sx = p0[0] + dx * t
         sy = p0[1] + dy * t
-        for mult in (1.1, -1.1, 2.0, -2.0, 3.0, -3.0):
+        for mult in (1.0, -1.0, 1.75, -1.75, 2.6, -2.6):
             off = base_off * mult
             candidates.append((sx + nx * off, sy + ny * off))
 
-    # 3. Secondary segments + diagonal corridor nudges if primary segment is near a node/marker
+    # 3. Secondary segments if primary segment is blocked near a node/marker
     for i in range(len(pts) - 1):
         sp0, sp1 = pts[i], pts[i + 1]
         if math.hypot(sp1[0] - sp0[0], sp1[1] - sp0[1]) < 36.0:
             continue
         smx, smy = (sp0[0] + sp1[0]) / 2.0, (sp0[1] + sp1[1]) / 2.0
-        for dx_n, dy_n in ((0, -26), (0, 26), (48, -24), (-48, -24), (48, 24), (-48, 24), (82, 0), (-82, 0)):
+        for dx_n, dy_n in ((0, -20), (0, 20), (28, -18), (-28, -18), (28, 18), (-28, 18)):
             candidates.append((smx + dx_n, smy + dy_n))
 
     # 4. Initial hint fallback

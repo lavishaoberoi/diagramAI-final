@@ -695,7 +695,7 @@ class LayoutService:
             is_er=is_er,
             er_notation=er_notation,
         )
-        normalize_layout_bounds(layout, is_crows_foot=is_crows_foot, min_margin_x=88.0, min_top_y=88.0)
+        normalize_layout_bounds(layout, is_crows_foot=is_crows_foot, min_margin_x=96.0, min_top_y=88.0)
         return layout
 
     @staticmethod
@@ -1615,6 +1615,12 @@ class LayoutService:
             pts = f"{pn.cx:.1f},{y:.1f} {x + w:.1f},{pn.cy:.1f} {pn.cx:.1f},{y + h:.1f} {x:.1f},{pn.cy:.1f}"
             out.append(f'<polygon points="{pts}" fill="{fill}" stroke="{stroke}" stroke-width="1.9" />')
             out.extend(self._svg_text_lines(n.label, pn.cx, pn.cy, theme["text"], max_chars=18))
+        elif n.shape == "queue":
+            # Horizontal queue / bus shape with subtle left/right channel dividers
+            out.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="10" fill="{fill}" stroke="{stroke}" stroke-width="1.9" />')
+            out.append(f'<line x1="{x + 14:.1f}" y1="{y + 6:.1f}" x2="{x + 14:.1f}" y2="{y + h - 6:.1f}" stroke="{stroke}" stroke-width="1.4" stroke-opacity="0.55" />')
+            out.append(f'<line x1="{x + w - 14:.1f}" y1="{y + 6:.1f}" x2="{x + w - 14:.1f}" y2="{y + h - 6:.1f}" stroke="{stroke}" stroke-width="1.4" stroke-opacity="0.55" />')
+            out.extend(self._svg_text_lines(n.label, pn.cx, pn.cy, theme["text"], max_chars=20))
         elif n.shape == "cylinder" or n.role == "data":
             ry = 9.0
             out.append(

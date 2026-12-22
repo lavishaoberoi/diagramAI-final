@@ -175,6 +175,151 @@ Visual Style:
             self.assertTrue(st.env_key_configured)
             self.assertNotIn("nvapi-secret-value", str(st))
 
+    def test_airbnb_system_architecture_parallel_fanout(self) -> None:
+        prompt = (
+            "Create a clean system design architecture diagram for Airbnb. "
+            "Show the main components: User App, API Gateway, Authentication Service, "
+            "Listing Service, Search Service, Booking Service, Payment Service, "
+            "Notification Service, and Databases. Illustrate how these services interact, "
+            "how bookings and payments are processed, and how data flows between components."
+        )
+        diag = self.generator.generate_from_prompt(
+            prompt,
+            diagram_type="Auto-Detect",
+            engine_preference="rule_based",
+        )
+        self.assertEqual(diag.diagram_type, "System Architecture Diagram")
+        labels = [n.label for n in diag.nodes]
+        self.assertEqual(
+            labels,
+            [
+                "User App",
+                "API Gateway",
+                "Authentication Service",
+                "Listing Service",
+                "Search Service",
+                "Booking Service",
+                "Payment Service",
+                "Notification Service",
+                "Databases",
+            ],
+        )
+        gw = next(n for n in diag.nodes if n.label == "API Gateway")
+        self.assertNotEqual(gw.shape, "diamond")
+        self.assertEqual(gw.shape, "rect")
+
+        # Confirm parallel fan-out from API Gateway to all 6 services
+        gw_targets = {e.target for e in diag.edges if e.source == gw.id}
+        self.assertEqual(len(gw_targets), 6)
+        self.assertTrue(all(e.label != "Flow" for e in diag.edges))
+
+    def test_three_arrow_branch_and_ecommerce_prompts(self) -> None:
+        # 1. E-commerce architecture: no duplicate edges, Cache -> Redis Cache, Message Queue shape
+        p1 = (
+            "Create an E-commerce system architecture with User App, API Gateway, Auth Service, "
+            "Cart Service, Order Service, Payment Service, Notification Service, PostgreSQL Database, "
+            "Redis Cache, Message Queue"
+        )
+        d1 = self.generator.generate_from_prompt(p1, engine_preference="rule_based")
+        edge_pairs = [(e.source, e.target) for e in d1.edges]
+        self.assertEqual(len(edge_pairs), len(set(edge_pairs)), "Duplicate edges found")
+        node_by_lbl = {n.label: n for n in d1.nodes}
+        self.assertEqual(node_by_lbl["Message Queue"].shape, "queue")
+        cache_edges = [e for e in d1.edges if e.label == "Cache"]
+        self.assertTrue(all(e.target == node_by_lbl["Redis Cache"].id for e in cache_edges))
+
+        # 2. Short arrow prompt: trailing Database preserved and all 3 services converge into Database
+        p2 = "User App -> API Gateway -> Auth Service, Booking Service, Payment Service -> Database"
+        d2 = self.generator.generate_from_prompt(p2, engine_preference="rule_based")
+        self.assertEqual(len(d2.nodes), 6)
+        db_node = next(n for n in d2.nodes if n.label == "Database")
+        db_sources = {e.source for e in d2.edges if e.target == db_node.id}
+        self.assertEqual(len(db_sources), 3)
+
+        # 3. ML flowchart prompt: No branches from Decision diamond, Retrain Model loops back to Model Evaluation
+        p3 = (
+            "Start -> Data Collection -> Feature Engineering -> Model Training -> Model Evaluation -> "
+            "Decision: Accuracy >= 90%? -> Yes: Deploy Model -> Monitor Production -> End; "
+            "No: Hyperparameter Tuning -> Retrain Model -> loop back to Model Evaluation"
+        )
+        d3 = self.generator.generate_from_prompt(p3, engine_preference="rule_based")
+        self.assertEqual(d3.title, "ML Pipeline Flowchart")
+        n3 = {n.label: n for n in d3.nodes}
+        self.assertIn("Deploy Model", n3)
+        self.assertIn("Hyperparameter Tuning", n3)
+        self.assertNotIn("Loop Back", n3)
+        self.assertNotEqual(n3["Retrain Model"].role, "terminal")
+        dec_id = n3["Accuracy >= 90%?"].id
+        no_edges = [e for e in d3.edges if e.label == "No"]
+        self.assertEqual(len(no_edges), 1)
+        self.assertEqual(no_edges[0].source, dec_id)
+        self.assertEqual(no_edges[0].target, n3["Hyperparameter Tuning"].id)
+        loop_edges = [e for e in d3.edges if e.label == "Loop Back"]
+        self.assertEqual(len(loop_edges), 1)
+        self.assertEqual(loop_edges[0].source, n3["Retrain Model"].id)
+        self.assertEqual(loop_edges[0].target, n3["Model Evaluation"].id)
+        end_outgoing = [e for e in d3.edges if e.source == n3["End"].id]
+        self.assertEqual(end_outgoing, [])
+
+    def test_six_checklist_prompts_er_auth_rideshare_transformer_fanout_chat(self) -> None:
+        # 1. University ER with parenthetical attributes
+        d1 = self.generator.generate_from_prompt(
+            "Create an ER diagram for a university database: Student (student_id, name, email), Course (course_id, title, credits), Enrollment (enrollment_id, student_id, course_id, grade), Instructor (instructor_id, name, dept_id), Department (dept_id, name)",
+            engine_preference="rule_based",
+        )
+        self.assertEqual([n.label for n in d1.nodes], ["Student", "Course", "Enrollment", "Instructor", "Department"])
+        self.assertEqual(d1.nodes[0].attributes, ["PK student_id", "name", "email"])
+        self.assertTrue(any(e.source == "Department" and e.target == "Instructor" for e in d1.edges))
+
+        # 2. Auth Flowchart with two decision diamonds and loopback
+        d2 = self.generator.generate_from_prompt(
+            "Start -> User Login -> Enter Credentials -> Validate Input -> Decision: Credentials Valid? -> Yes: Issue JWT Token -> Redirect to Dashboard -> End; No: Increment Failed Attempts -> Decision: Attempts < 3? -> Yes: Show Retry Error -> loop back to User Login; No: Lock Account -> Send Alert Email -> End",
+            engine_preference="rule_based",
+        )
+        n2 = {n.label: n for n in d2.nodes}
+        for req in ("Issue JWT Token", "Increment Failed Attempts", "Attempts < 3?", "Show Retry Error", "Send Alert Email"):
+            self.assertIn(req, n2)
+        self.assertEqual([e for e in d2.edges if e.source == n2["End"].id], [])
+        self.assertTrue(any(e.source == n2["Show Retry Error"].id and e.target == n2["User Login"].id for e in d2.edges))
+
+        # 3. Ride-Sharing Backend
+        d3 = self.generator.generate_from_prompt(
+            "Create a ride-sharing backend architecture with User App, Driver App, API Gateway, Auth Service, Ride Matching Service, Trip Service, Payment Service, Notification Service, Receipt Service, Redis Cache, Geospatial Database, and Message Queue.",
+            engine_preference="rule_based",
+        )
+        n3 = {n.label: n for n in d3.nodes}
+        self.assertEqual(n3["Driver App"].role, "actor")
+        self.assertTrue(any(e.source == n3["Ride Matching Service"].id and e.target == n3["Redis Cache"].id for e in d3.edges))
+        self.assertTrue(any(e.source == n3["Ride Matching Service"].id and e.target == n3["Geospatial Database"].id for e in d3.edges))
+        self.assertTrue(any(e.source == n3["Message Queue"].id and e.target == n3["Notification Service"].id for e in d3.edges))
+        self.assertTrue(any(e.source == n3["Message Queue"].id and e.target == n3["Receipt Service"].id for e in d3.edges))
+
+        # 4. Transformer Encoder with residual skip connections
+        d4 = self.generator.generate_from_prompt(
+            "Create a Transformer Encoder neural network architecture with Token Input, Positional Embedding, Multi-Head Self-Attention, Add & Norm, Feed Forward Network, Add & Norm (Output) and residual skip connections.",
+            engine_preference="rule_based",
+        )
+        self.assertEqual(d4.diagram_type, "Neural Network Architecture")
+        self.assertEqual(len(d4.nodes), 6)
+        self.assertEqual(len([e for e in d4.edges if (e.metadata or {}).get("connection_type") == "skip"]), 2)
+
+        # 5. Fan-Out / Fan-In
+        d5 = self.generator.generate_from_prompt(
+            "Web Client -> Load Balancer -> Service A, Service B, Service C -> Aggregator -> Final Response",
+            engine_preference="rule_based",
+        )
+        n5 = {n.label: n for n in d5.nodes}
+        self.assertEqual({e.target for e in d5.edges if e.source == n5["Load Balancer"].id}, {n5["Service A"].id, n5["Service B"].id, n5["Service C"].id})
+        self.assertEqual({e.source for e in d5.edges if e.target == n5["Aggregator"].id}, {n5["Service A"].id, n5["Service B"].id, n5["Service C"].id})
+
+        # 6. Real-Time Chat App
+        d6 = self.generator.generate_from_prompt(
+            "Create a real-time chat app architecture with Mobile App, Web App, WebSocket Server, Presence Service, Message Service, Redis Pub/Sub, and MongoDB.",
+            engine_preference="rule_based",
+        )
+        self.assertEqual(d6.diagram_type, "System Architecture Diagram")
+        self.assertEqual([n.label for n in d6.nodes], ["Mobile App", "Web App", "WebSocket Server", "Presence Service", "Message Service", "Redis Pub/Sub", "MongoDB"])
+
 
 if __name__ == "__main__":
     unittest.main()
