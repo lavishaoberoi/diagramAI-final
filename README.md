@@ -1,8 +1,8 @@
 # DiagramAI – AI-Powered Diagram Generator for Academic Research
 
-DiagramAI is a 100% local, Python and Streamlit application that turns natural-language descriptions into structured, validated, editable, and exportable technical diagrams—including **interactive SVG previews**, **Mermaid syntax**, and **publication-ready LaTeX/TikZ code**.
+DiagramAI is a Python and Streamlit application that turns natural-language prompts and structured syntax into validated, editable, and exportable technical diagrams—including **2D Vector SVG previews**, **interactive 3D WebGL scenes (Three.js)**, **Mermaid syntax**, **Graphviz DOT**, and **publication-ready LaTeX/TikZ code**.
 
-It works completely on `localhost` with **zero API key requirements**.
+Use it live in your browser at **[diagram-ai-final.vercel.app](https://diagram-ai-final.vercel.app/)** with **zero setup or API keys**, or run it 100% locally on `localhost`.
 
 ---
 
@@ -17,69 +17,101 @@ It works completely on `localhost` with **zero API key requirements**.
   6. Diagram Structure Generation
   7. Syntax Validation & Auto-Repair
   8. Layout Generation
-  9. Interactive Vector SVG & Raster Rendering
+  9. Interactive 2D Vector SVG & 3D WebGL Rendering
   10. Multi-Format Preview & Export
-- **15 Supported Diagram Types**:
-  Flowcharts, System Architecture Diagrams, UML Class Diagrams, UML Sequence Diagrams, Use Case Diagrams, Entity Relationship Diagrams, Data Flow Diagrams, Machine Learning Pipelines, Neural Network Architectures, Database Architecture, Software Development Lifecycle Diagrams, Research Methodology Diagrams, Block Diagrams, Process Flow Diagrams, and Network Architecture Diagrams.
-- **Zero-API-Key Hybrid Engine**:
-  - Automatically detects local **Ollama** (`http://localhost:11434`) and installed models (including **IBM Granite** models when present).
-  - Automatically activates a deterministic **Rule-Based Structural Engine** whenever Ollama is absent or idle—never mislabeling rule-based output as LLM output.
+- **15 Supported Diagram Types with Auto-Detection**:
+  Flowcharts, System Architecture Diagrams, UML Class Diagrams, UML Sequence Diagrams, Use Case Diagrams, Entity Relationship Diagrams (with Crow's Foot notation), Data Flow Diagrams, Machine Learning Pipelines, Neural Network Architectures, Database Architecture, Software Development Lifecycle Diagrams, Research Methodology Diagrams, Block Diagrams, Process Flow Diagrams, and Network Architecture Diagrams.
+- **Dual View Modes**:
+  - **2D Vector SVG**: Clean, publication-ready vector output for research papers, slides, and technical reports with offline pan-and-zoom.
+  - **3D WebGL Scene (Three.js)**: Interactive 3D visualization with **orbit**, **isometric**, **top-down**, and **elevation** camera views.
+- **Hybrid Multi-Engine Support (Zero API Key by Default)**:
+  - **Rule-Based Structural Engine (Default)**: Runs deterministically with no login and no API key required—never mislabeled as LLM output.
+  - **Optional NVIDIA AI Engine (Cloud LLM)**: Paste your own NVIDIA API key under **Settings & Engines** to handle full PRDs and long conversational specs. The key stays only in your active browser session (`st.session_state`).
+  - **Optional Local Ollama**: Automatically detects local **Ollama** (`http://localhost:11434`) and installed models (including **IBM Granite** when present).
+- **Built-In Prompt Format Guide**:
+  - Collapsible syntax reference with one-click example prompts, Unicode arrow (`→`) support, and a smart nudge banner when a long/PRD-style prompt would work better in LLM mode.
 - **Dedicated LaTeX / TikZ Workbench**:
-  - Syntax-highlighted display, editable `.tex` source, clipboard copy, `.tex` download, structural error detection/explanation, automatic repair, and real local compilation (`pdflatex`, `xelatex`, `lualatex`, `tectonic`) when installed.
-- **Interactive Preview & Live Editing**:
-  - Offline pan-and-zoom SVG canvas, live node label/shape/role editor, relationship editor, layout direction switch (`TD`, `LR`, `BT`, `RL`), 5 visual themes, and bidirectional Mermaid source sync.
-- **10 Customizable Templates**:
-  - Machine Learning Workflow, Deep Learning Architecture, CNN Architecture, RAG Pipeline, Agentic AI Workflow, Software Architecture, Database ER Diagram, Research Methodology, SDLC, and Data Processing Pipeline.
-- **Real Multi-Format Exports**:
-  - High-DPI **PNG** (with optional transparent background), vector **SVG**, **PDF**, **Mermaid (`.mmd`)**, and **LaTeX/TikZ (`.tex`)**.
-- **Persistent SQLite Storage**:
-  - Save, open, search, duplicate, rename, delete projects, and track export history across restarts.
+  - Syntax-highlighted display, editable `.tex` source, clipboard copy, `.tex` download, structural error detection/explanation, **Auto-Fix**, and real local compilation (`pdflatex`, `xelatex`, `lualatex`, `tectonic`) when installed.
+- **Editable Canvas & Customizable Templates**:
+  - Live node label/shape/role editor, relationship editor, layout direction switch (`TD`, `LR`, `BT`, `RL`), 5 visual themes, bidirectional Mermaid source sync, and **10 customizable templates** (including configurable Evaluation Gate thresholds for ML pipelines):
+    - Machine Learning Workflow, Deep Learning Architecture, CNN Architecture, RAG Pipeline, Agentic AI Workflow, Software Architecture, Database ER Diagram, Research Methodology, SDLC, and Data Processing Pipeline.
+- **Multi-Format Code & Exports**:
+  - **Mermaid (`.mmd`)**, **Graphviz DOT**, **LaTeX/TikZ (`.tex`)**, vector **SVG**, high-DPI **PNG** (with optional transparent background), and **PDF**.
+- **Local & Persistent Storage**:
+  - Browser-based **`IndexedDB`** persistence with a scrollable project history sidebar (works directly on the live web app and keeps history on your device) plus **SQLite** (`data/diagramai.db`) for local runs.
+  - *Note: `IndexedDB` history is origin-locked to the browser domain—switching between `*.vercel.app` and a custom domain starts a fresh local history.*
+
+---
+
+## Prompt Format Guide
+
+For the fastest and cleanest results with the **Rule-Based Engine**, skip conversational filler (`Create a diagram...`, `Non-functional requirements...`) and list components and connections directly (both `->` and `→` are supported):
+
+- **Flowchart**:
+  ```text
+  Start → Step → Decision: Valid? → Yes: Next → End; No: Retry → End
+  ```
+- **System Architecture**:
+  ```text
+  Client → API Gateway → Auth Service, Order Service → DB, Cache
+  ```
+- **ER Diagram**:
+  ```text
+  entities: Student (student_id, name), Course (course_id, title). Student enrolls in Course.
+  ```
+
+For full PRDs or multi-section natural-language specifications, switch to the **NVIDIA AI Engine** (or local **Ollama**) in **Settings & Engines**.
 
 ---
 
 ## Technology Stack
 
 - **Frontend / UI**: Python, Streamlit, Streamlit HTML Components, Custom CSS (Light & Dark themes)
-- **Layout & Rendering**: Pure-Python hierarchical/sequence/grid layout engine, Vector SVG renderer, Pillow high-DPI PNG/PDF renderer, Graphviz DOT generation
-- **AI / Parsing**: Optional local Ollama (`http://localhost:11434`, IBM Granite compatible) + Rule-Based NLP Prompt Parser & Entity/Relationship Extractor
-- **Storage**: SQLite (`data/diagramai.db`) + Browser `IndexedDB` fallback
+- **Layout & Rendering**: Pure-Python hierarchical/sequence/grid layout engine, 2D Vector SVG renderer, **Three.js** WebGL 3D scene viewer, Pillow high-DPI PNG/PDF renderer, Graphviz DOT generation
+- **AI / Parsing**: Deterministic Rule-Based NLP Parser & Entity/Relationship Extractor + optional **NVIDIA AI Engine** (session-scoped API key) + optional local **Ollama** (`http://localhost:11434`, IBM Granite compatible)
+- **Storage**: Browser **`IndexedDB`** (web deployment / fallback) + **SQLite** (`data/diagramai.db`, local runs)
 
 ---
 
 ## System Architecture
 
 ```text
-Natural Language Prompt
+Natural Language Prompt / Structured Syntax
    │
    ▼
 PromptParser ──► Diagram Type Detection (15 types)
    │
    ▼
-AIService ──► [Ollama Running & Model Installed?]
-   │                 ├── Yes ──► Local LLM JSON Extraction
-   │                 └── No  ──► Rule-Based EntityExtractor
+AIService ──► [Engine Selection]
+   │                 ├── NVIDIA AI Engine (Optional, session-only key)
+   │                 ├── Local Ollama (If running & model installed)
+   │                 └── Rule-Based EntityExtractor (Default)
    ▼
-MermaidGenerator + TikZGenerator
+MermaidGenerator + TikZGenerator + DOT
    │
    ▼
 ValidationService (Check + Auto-Fix)
    │
    ▼
-LayoutService (Coordinates + Vector SVG + DOT)
+LayoutService (Coordinates + 2D Vector SVG + 3D WebGL Scene)
    │
    ▼
-ExportService (PNG / SVG / PDF / .mmd / .tex) & SQLite Storage
+ExportService (PNG / SVG / PDF / .mmd / .tex) & Storage (IndexedDB / SQLite)
 ```
 
 ---
 
-## Installation & Execution
+## Live Demo & Local Installation
 
-### Option 1: One-Click Windows Launcher
+### Option 1: Use Live in Browser (No Setup)
+
+Visit **[https://diagram-ai-final.vercel.app/](https://diagram-ai-final.vercel.app/)** — no download, login, or API key required.
+
+### Option 2: One-Click Windows Launcher
 
 Double-click **`start.bat`** (or run `start.bat` from Command Prompt / PowerShell). It checks Python, creates `.venv` if needed, installs dependencies from `requirements.txt`, starts Streamlit on port `8501`, and opens `http://localhost:8501`.
 
-### Option 2: Manual Installation
+### Option 3: Manual Local Installation
 
 ```powershell
 python -m venv .venv
@@ -88,36 +120,38 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Open your browser to `http://localhost:8501`. After dependencies are installed, normal DiagramAI operation requires **no internet access** and **no API keys**.
+Open your browser to `http://localhost:8501`. After dependencies are installed, local operation with the Rule-Based Engine requires **no internet access** and **no API keys**.
 
 ---
 
-## Optional Ollama & IBM Granite Setup
+## Optional LLM Setup (NVIDIA API or Local Ollama)
 
-DiagramAI works fully without Ollama. To enable optional local LLM generation:
+DiagramAI works fully without any LLM configured. To enable AI-powered parsing for long conversational prompts or PRDs:
 
-1. Download and install Ollama from [https://ollama.com/download](https://ollama.com/download).
-2. Start Ollama locally (`ollama serve`).
-3. Manually pull a local model of your choice (DiagramAI never downloads models automatically without confirmation), for example:
-   ```powershell
-   ollama pull granite3.2:2b
-   ```
-4. Click **Refresh Engine** in the DiagramAI sidebar or **Settings & Engines**.
+- **NVIDIA AI Engine (Live Web or Local)**: Open **Settings & Engines**, paste your NVIDIA API key into the password field, and switch the active engine. Your key is stored only in `st.session_state` for your current session.
+- **Local Ollama & IBM Granite (Local Only)**:
+  1. Download and install Ollama from [https://ollama.com/download](https://ollama.com/download).
+  2. Start Ollama locally (`ollama serve`).
+  3. Pull a local model of your choice (DiagramAI never downloads models automatically):
+     ```powershell
+     ollama pull granite3.2:2b
+     ```
+  4. Click **Refresh Engine** in the DiagramAI sidebar or **Settings & Engines**.
 
 ---
 
-## Rule-Based Fallback Engine
+## Rule-Based Engine Details
 
-When Ollama is not detected or not running:
+When no LLM engine is active:
 - `PromptParser` classifies the prompt across all 15 diagram types using weighted phrase, keyword, and structural pattern scoring.
-- `EntityExtractor` parses clauses, chains (`->`, `from ... to ...`, numbered steps), decision branches (`if`, `verify`, `eligible`, `check`), ER entities & foreign keys, UML class members, sequence actors/messages, neural layers, and system components.
+- `EntityExtractor` parses clauses, chains (`->`, `→`, `from ... to ...`, numbered steps), decision branches (`Decision:`, `Yes:`, `No:`), loopbacks (`loop back to`), ER entities & parenthetical attributes with foreign keys, UML class members, sequence actors/messages, neural layers, and system components.
 - The sidebar and workspace clearly display **Rule-Based Engine Active**.
 
 ---
 
 ## LaTeX Compilation Setup
 
-The **LaTeX / TikZ Editor** generates valid standalone `.tex` files ready for Overleaf, TeXstudio, or local compilation. To compile PDFs directly inside DiagramAI on Windows:
+The **LaTeX / TikZ Workbench** generates valid standalone `.tex` files ready for Overleaf, TeXstudio, or local compilation. To compile PDFs directly inside DiagramAI on Windows:
 1. Install **MiKTeX** (`winget install MiKTeX.MiKTeX`), **TeX Live**, or **Tectonic** (`winget install Tectonic.Tectonic`).
 2. Ensure `pdflatex.exe` (or `tectonic.exe`) is on your system `PATH`.
 3. Open **LaTeX / TikZ Editor** and click **Compile TikZ**.
@@ -137,5 +171,7 @@ python -m unittest discover -s tests -v
 ## Troubleshooting
 
 - **Ollama shows "Ollama Not Detected"**: Ensure Ollama is installed and `ollama serve` is active on `http://localhost:11434`, then click **Refresh Engine**.
+- **Long PRD prompt produces boxed requirement sentences**: Switch to the **NVIDIA AI Engine** in **Settings & Engines**, or condense the prompt to `Component A -> Component B, Component C -> Database` syntax when using the Rule-Based Engine.
+- **Project history missing after switching domains**: Browser `IndexedDB` storage is origin-locked, so projects saved on `*.vercel.app` do not carry over to a custom domain or `localhost`.
 - **LaTeX Compile reports missing compiler**: Install MiKTeX or TeX Live and restart your terminal so `PATH` updates take effect.
 - **Transparent PNG check**: Enable **Transparent Background** in the Export panel before clicking **Download PNG** or **Download SVG**.
