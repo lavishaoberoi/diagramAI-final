@@ -42,7 +42,7 @@ It works completely on `localhost` with **zero API key requirements**.
 - **Frontend / UI**: Python, Streamlit, Streamlit HTML Components, Custom CSS (Light & Dark themes)
 - **Layout & Rendering**: Pure-Python hierarchical/sequence/grid layout engine, Vector SVG renderer, Pillow high-DPI PNG/PDF renderer, Graphviz DOT generation
 - **AI / Parsing**: Optional local Ollama (`http://localhost:11434`, IBM Granite compatible) + Rule-Based NLP Prompt Parser & Entity/Relationship Extractor
-- **Storage**: SQLite (`data/diagramai.db`)
+- **Storage**: SQLite (`data/diagramai.db`) + Browser `IndexedDB` fallback
 
 ---
 
