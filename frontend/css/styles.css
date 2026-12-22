@@ -1241,3 +1241,53 @@ body {
 .export-history-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
 }
+
+/* Collapsible Prompt Format Guide */
+.format-guide-expander {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  padding: 8px 12px;
+}
+
+.format-guide-summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  user-select: none;
+  list-style: none;
+}
+
+.format-guide-summary::-webkit-details-marker {
+  display: none;
+}
+
+.format-guide-body {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.format-guide-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.format-guide-row code {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--text);
+}

@@ -197,7 +197,7 @@ class EntityExtractor:
             return "Monitoring"
         return ""
 
-    def _extract_structured_list_items(self, raw_prompt: str) -> list[str]:
+    def _extract_structured_list_items(self, raw_prompt: str, *, deduplicate: bool = True) -> list[str]:
         """Extract explicit node titles from numbered or bulleted lists without splitting descriptions."""
         if not raw_prompt:
             return []
@@ -228,7 +228,7 @@ class EntityExtractor:
             norm = cleaned.lower()
             if norm in {"diagram", "workflow", "pipeline", "system", "architecture", "project"}:
                 continue
-            if norm not in seen:
+            if not deduplicate or norm not in seen:
                 seen.add(norm)
                 items.append(self._title_case(cleaned))
         return items[:12]
@@ -260,9 +260,9 @@ class EntityExtractor:
             kept.append(sent.rstrip("."))
         return ", ".join(kept) if kept else text
 
-    def _clean_phrase_items(self, prompt: str, raw_prompt: str = "") -> list[str]:
+    def _clean_phrase_items(self, prompt: str, raw_prompt: str = "", *, deduplicate: bool = True) -> list[str]:
         filtered_raw = strip_meta_and_style_sections(raw_prompt or prompt)
-        structured = self._extract_structured_list_items(filtered_raw)
+        structured = self._extract_structured_list_items(filtered_raw, deduplicate=deduplicate)
         if len(structured) >= 2:
             return structured
 
@@ -301,7 +301,7 @@ class EntityExtractor:
             norm = cleaned.lower()
             if norm in {"diagram", "workflow", "pipeline", "system", "architecture", "project"}:
                 continue
-            if norm not in seen:
+            if not deduplicate or norm not in seen:
                 seen.add(norm)
                 items.append(self._title_case(cleaned))
         return items[:12]
@@ -386,30 +386,6 @@ class EntityExtractor:
                         prev_nodes = [owner]
 
             for tok in tokens:
-                loop_m = re.match(
-                    r"^(?:loop\s*back\s+to|return\s+to|go\s+back\s+to|feedback\s+to)\s+(.+)$",
-                    tok,
-                    flags=re.IGNORECASE,
-                )
-                if loop_m:
-                    target_name = self._sanitize_node_label(loop_m.group(1)).lower()
-                    target_node = nodes_by_norm.get(target_name) or next(
-                        (n for k, n in nodes_by_norm.items() if target_name in k or k in target_name),
-                        None,
-                    )
-                    if target_node is not None:
-                        for pn in prev_nodes:
-                            add_edge(
-                                pn.id,
-                                target_node.id,
-                                label="Loop Back",
-                                style="dashed",
-                                btype="feedback",
-                                is_loopback=True,
-                            )
-                    prev_nodes = []
-                    continue
-
                 inc_label, inc_style, inc_btype = "", "solid", ""
                 branch_m = re.match(
                     r"^((?:first\s+|second\s+)?(?:yes|pass|if\s+yes|no|fail|if\s+no|else))\s*:\s*(.+)$",
@@ -423,6 +399,31 @@ class EntityExtractor:
                         inc_label, inc_style, inc_btype = "Yes", "solid", "pass"
                     else:
                         inc_label, inc_style, inc_btype = "No", "dashed", "fail"
+
+                loop_m = re.match(
+                    r"^(?:loop\s*back\s+to|return\s+to|go\s+back\s+to|feedback\s+to)\s+(.+)$",
+                    tok,
+                    flags=re.IGNORECASE,
+                )
+                if loop_m:
+                    target_name = self._sanitize_node_label(loop_m.group(1)).lower()
+                    target_node = nodes_by_norm.get(target_name) or next(
+                        (n for k, n in nodes_by_norm.items() if target_name in k or k in target_name),
+                        None,
+                    )
+                    if target_node is not None:
+                        loop_lbl = inc_label or "Loop Back"
+                        for pn in prev_nodes:
+                            add_edge(
+                                pn.id,
+                                target_node.id,
+                                label=loop_lbl,
+                                style="dashed",
+                                btype="feedback",
+                                is_loopback=True,
+                            )
+                    prev_nodes = []
+                    continue
 
                 # Split comma-separated parallel nodes in this stage
                 raw_group = [x.strip() for x in re.split(r"\s*,\s*|\s+and\s+", tok) if x.strip()]
@@ -827,9 +828,77 @@ class EntityExtractor:
         return nodes, edges
 
     def _extract_neural_network(self, analysis: PromptAnalysis) -> tuple[list[DiagramNode], list[DiagramEdge]]:
-        raw_items = self._clean_phrase_items(analysis.cleaned_prompt, analysis.raw_prompt)
-        items = [it for it in raw_items if not any(k in it.lower() for k in ("skip connection", "residual connection"))]
+        raw = strip_meta_and_style_sections(analysis.raw_prompt or analysis.cleaned_prompt)
         lower = analysis.cleaned_prompt.lower()
+
+        if any(sym in raw for sym in ("->", "=>", "→")):
+            normalized = re.sub(r"\s*\n+\s*", " ", raw).strip()
+            chains = [c.strip() for c in normalized.split(";") if c.strip()]
+            main_tokens = [t.strip() for t in re.split(r"\s*(?:->|=>|→)\s*", chains[0]) if t.strip()]
+            items: list[str] = []
+            for tok in main_tokens:
+                cleaned = self._sanitize_node_label(tok)
+                for pat in _LEADIN_PATTERNS:
+                    cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE).strip()
+                cleaned = self._sanitize_node_label(cleaned)
+                if cleaned and not any(k in cleaned.lower() for k in ("skip connection", "residual connection")):
+                    items.append(self._title_case(cleaned))
+
+            if len(items) >= 2:
+                used_ids: set[str] = set()
+                nodes: list[DiagramNode] = []
+                occurrences: dict[str, list[tuple[int, DiagramNode]]] = {}
+                for idx, item in enumerate(items):
+                    nid = self._unique_id(item, used_ids, prefix="L")
+                    role = "terminal" if idx in (0, len(items) - 1) else "layer"
+                    node = DiagramNode(id=nid, label=item, shape="layer", role=role)
+                    nodes.append(node)
+                    occurrences.setdefault(item.lower(), []).append((idx, node))
+
+                edges: list[DiagramEdge] = [
+                    DiagramEdge(source=nodes[i].id, target=nodes[i + 1].id, label="tensor", style="solid")
+                    for i in range(len(nodes) - 1)
+                ]
+                used_skip_targets: set[str] = set()
+
+                def _resolve_nn_node(lbl: str, min_idx: int = -1, prefer_unused_skip: bool = False) -> tuple[int, DiagramNode | None]:
+                    cands = occurrences.get(lbl.lower(), [])
+                    if not cands:
+                        for k, v in occurrences.items():
+                            if lbl.lower() in k or k in lbl.lower():
+                                cands = v
+                                break
+                    if not cands:
+                        return -1, None
+                    filtered_cands = [(i, n) for i, n in cands if i > min_idx] or cands
+                    if prefer_unused_skip:
+                        for i, n in filtered_cands:
+                            if n.id not in used_skip_targets:
+                                return i, n
+                    return filtered_cands[0]
+
+                for skip_chain in chains[1:]:
+                    skip_toks = [t.strip() for t in re.split(r"\s*(?:->|=>|→)\s*", skip_chain) if t.strip()]
+                    for j in range(len(skip_toks) - 1):
+                        s_lbl = self._title_case(self._sanitize_node_label(skip_toks[j]))
+                        d_lbl = self._title_case(self._sanitize_node_label(skip_toks[j + 1]))
+                        s_idx, s_node = _resolve_nn_node(s_lbl)
+                        _, d_node = _resolve_nn_node(d_lbl, min_idx=s_idx, prefer_unused_skip=True)
+                        if s_node and d_node and s_node.id != d_node.id:
+                            used_skip_targets.add(d_node.id)
+                            edges.append(
+                                DiagramEdge(
+                                    source=s_node.id,
+                                    target=d_node.id,
+                                    label="Residual Skip",
+                                    style="dashed",
+                                    metadata={"connection_type": "skip"},
+                                )
+                            )
+                return nodes, edges
+
+        raw_items = self._clean_phrase_items(analysis.cleaned_prompt, analysis.raw_prompt, deduplicate=False)
+        items = [it for it in raw_items if not any(k in it.lower() for k in ("skip connection", "residual connection"))]
         if len(items) < 3:
             if "cnn" in lower or "image" in lower or "vision" in lower:
                 items = ["Input Image", "Conv2D + BatchNorm", "ReLU Activation", "MaxPool2D", "Global Avg Pool", "Dense + Dropout", "Softmax Output"]
@@ -838,8 +907,8 @@ class EntityExtractor:
             else:
                 items = ["Input Tensor", "Embedding Layer", "Hidden Dense Layer", "ReLU Activation", "Dropout Regularization", "Output Layer"]
 
-        used_ids: set[str] = set()
-        nodes: list[DiagramNode] = []
+        used_ids = set()
+        nodes = []
         for idx, item in enumerate(items):
             nid = self._unique_id(item, used_ids, prefix="L")
             role = "terminal" if idx in (0, len(items) - 1) else "layer"

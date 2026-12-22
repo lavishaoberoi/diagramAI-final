@@ -116,6 +116,43 @@ class TestRuleBasedEngineRegression(unittest.TestCase):
             self.assertFalse(any(filler.lower() in lbl.lower() for lbl in labels), f"Filler found in {labels}")
         self._assert_clean_bounds_and_no_placeholders(diag)
 
+    def test_e_transformer_duplicate_layernorm_and_explicit_skips(self) -> None:
+        prompt = (
+            "Transformer Encoder: Token Input -> Positional Embedding -> Multi-Head Attention -> "
+            "Add & LayerNorm -> Feed Forward Network -> Add & LayerNorm; "
+            "Positional Embedding -> Add & LayerNorm; "
+            "Add & LayerNorm -> Add & LayerNorm"
+        )
+        diag = self.gen.generate_from_prompt(prompt, engine_preference="rule_based")
+        self.assertEqual(diag.diagram_type, "Neural Network Architecture")
+        norm_nodes = [n for n in diag.nodes if n.label == "Add & LayerNorm"]
+        self.assertEqual(len(norm_nodes), 2)
+        self.assertNotEqual(norm_nodes[0].id, norm_nodes[1].id)
+        skip_edges = [e for e in diag.edges if (e.metadata or {}).get("connection_type") == "skip"]
+        self.assertEqual(len(skip_edges), 2)
+        self.assertEqual(skip_edges[0].target, norm_nodes[0].id)
+        self.assertEqual(skip_edges[1].target, norm_nodes[1].id)
+        self._assert_clean_bounds_and_no_placeholders(diag)
+
+    def test_f_prefixed_loopback_unicode_mfa_flowchart(self) -> None:
+        prompt = (
+            "Start → Auth / SSO Login → Check MFA → Decision: MFA Verified? → "
+            "Yes: Grant Access → End; "
+            "No: Decision: Retry Allowed? → Yes: loop back to Auth / SSO Login; "
+            "No: Lock Account → End"
+        )
+        diag = self.gen.generate_from_prompt(prompt, engine_preference="rule_based")
+        self.assertEqual(diag.diagram_type, "Flowchart")
+        labels = [n.label for n in diag.nodes]
+        self.assertFalse(any("loop back" in lbl.lower() for lbl in labels), f"Unexpected Loop Back node in {labels}")
+        by_lbl = {n.label: n for n in diag.nodes}
+        loop_edges = [e for e in diag.edges if (e.metadata or {}).get("is_loopback")]
+        self.assertEqual(len(loop_edges), 1)
+        self.assertEqual(loop_edges[0].source, by_lbl["Retry Allowed?"].id)
+        self.assertEqual(loop_edges[0].target, by_lbl["Auth / SSO Login"].id)
+        self.assertEqual(loop_edges[0].label, "Yes")
+        self._assert_clean_bounds_and_no_placeholders(diag)
+
 
 if __name__ == "__main__":
     unittest.main()

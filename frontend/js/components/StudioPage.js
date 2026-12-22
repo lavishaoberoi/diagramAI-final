@@ -11,6 +11,25 @@ const NODE_SHAPES = ["rect", "round", "diamond", "cylinder", "er_entity", "class
 const NODE_ROLES = ["process", "terminal", "decision", "data", "actor", "layer"];
 const EDGE_STYLES = ["solid", "dashed", "bidirectional", "inheritance"];
 
+const TRY_EXAMPLES = [
+  {
+    title: "Admission Flowchart",
+    prompt: "Start -> Online Application -> Document Verification -> Decision: Eligible? -> Yes: Entrance Test -> Interview -> Fee Payment -> Enrollment -> End; No: Notify Rejection -> End",
+  },
+  {
+    title: "E-Commerce Architecture",
+    prompt: "Web Client, Mobile App -> API Gateway -> Auth Service, Catalog Service, Order Service, Payment Service -> PostgreSQL, Redis Cache",
+  },
+  {
+    title: "Hospital ER",
+    prompt: "Hospital Management ER diagram with entities: Patient (patient_id, full_name, dob), Doctor (doctor_id, name, specialization), Appointment (appt_id, patient_id, doctor_id, status). Patient books Appointment with Doctor.",
+  },
+  {
+    title: "ML Pipeline",
+    prompt: "Load Dataset -> Preprocessing -> Feature Engineering -> Model Training -> Decision: Accuracy >= 90%? -> Yes: Deploy Model -> End; No: Tune Hyperparameters -> loop back to Model Training",
+  },
+];
+
 function sanitizeIdLocal(text) {
   const cleaned = String(text || "").trim().replace(/[^A-Za-z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
   if (!cleaned) return "N1";
@@ -345,11 +364,41 @@ export function StudioPage({
         currentDiagram &&
           h(
             "span",
-            { className: currentDiagram.engine_used === "local_llm" ? "badge badge-llm" : "badge badge-rule" },
-            currentDiagram.engine_used === "local_llm"
+            {
+              className:
+                currentDiagram.engine_used === "local_llm" || currentDiagram.engine_used === "nvidia_api"
+                  ? "badge badge-llm"
+                  : "badge badge-rule",
+            },
+            currentDiagram.engine_used === "nvidia_api"
+              ? `NVIDIA AI: ${currentDiagram.model_name}`
+              : currentDiagram.engine_used === "local_llm"
               ? `Local LLM: ${currentDiagram.model_name}`
               : "Rule-Based Generation"
           )
+      ),
+      h(
+        "div",
+        { className: "chip-row", style: { marginTop: 0, marginBottom: "8px", alignItems: "center" } },
+        h("span", { style: { fontSize: "0.75rem", color: "var(--text-muted)", fontWeight: 600, marginRight: "4px" } }, "Try Example:"),
+        TRY_EXAMPLES.map((ex) =>
+          h(
+            "button",
+            {
+              key: ex.title,
+              className: "chip",
+              title: ex.prompt,
+              onClick: () => {
+                onChangePromptText(ex.prompt);
+                onChangeDiagramType("Auto-Detect");
+                if (projectName === "Untitled Diagram" || !projectName) {
+                  onChangeProjectName(ex.title);
+                }
+              },
+            },
+            ex.title
+          )
+        )
       ),
       h("textarea", {
         className: "textarea",
@@ -361,6 +410,26 @@ export function StudioPage({
           if ((e.ctrlKey || e.metaKey) && e.key === "Enter") handleGenerate();
         },
       }),
+
+      (() => {
+        const isRuleBasedActive = (settings?.engine_preference || "rule_based") === "rule_based";
+        const trimmed = (promptText || "").trim();
+        const wordCount = trimmed ? trimmed.split(/\s+/).length : 0;
+        const hasMarkdownOrList =
+          /^#{2,3}\s/m.test(trimmed) || /(?:^|\n)\s*(?:\d+\.|[-*])\s+/m.test(trimmed);
+        if (!isRuleBasedActive || (wordCount <= 75 && !hasMarkdownOrList)) return null;
+        return h(
+          "div",
+          { className: "alert alert-info", style: { marginTop: "10px", marginBottom: "6px", fontSize: "0.82rem" } },
+          "Heads up: The Rule-Based Engine works best with short component lists or ",
+          h("code", null, "A -> B"),
+          " syntax. For full PRDs or conversational specs, try switching to the ",
+          h("strong", null, "NVIDIA AI Engine"),
+          " in ",
+          h("strong", null, "Settings & Engines"),
+          "."
+        );
+      })(),
 
       h("div", { style: { fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "10px" } }, "Example Prompts (click to load):"),
       h(
@@ -413,6 +482,43 @@ export function StudioPage({
           "🧹 Clear Prompt"
         ),
         h("span", { style: { fontSize: "0.75rem", color: "var(--text-muted)", marginLeft: "auto" } }, "Tip: Press Ctrl + Enter to generate")
+      ),
+
+      h(
+        "details",
+        { className: "format-guide-expander" },
+        h("summary", { className: "format-guide-summary" }, "📘 Prompt Format Guide"),
+        h(
+          "div",
+          { className: "format-guide-body" },
+          h(
+            "div",
+            { className: "format-guide-row" },
+            h("strong", null, "Flowchart: "),
+            h("code", null, "Start -> Step -> Decision: Valid? -> Yes: Next -> End; No: Retry -> End")
+          ),
+          h(
+            "div",
+            { className: "format-guide-row" },
+            h("strong", null, "System Architecture: "),
+            h("code", null, "Client -> API Gateway -> Auth Service, Order Service -> DB, Cache")
+          ),
+          h(
+            "div",
+            { className: "format-guide-row" },
+            h("strong", null, "ER Diagram: "),
+            h("code", null, "entities: Student (student_id, name), Course (course_id, title). Student enrolls in Course.")
+          ),
+          h(
+            "div",
+            { style: { fontSize: "0.76rem", color: "var(--text-muted)", marginTop: "6px" } },
+            "Tip: Skip filler phrases (",
+            h("code", null, "Create a diagram..."),
+            ", ",
+            h("code", null, "Non-functional requirements..."),
+            ") — just list components and connections."
+          )
+        )
       ),
 
       currentDiagram?.pipeline_steps?.length > 0 &&
