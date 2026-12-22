@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 from database.models import DiagramEdge, DiagramNode
 from services.entity_extractor import EntityExtractor
+from services.nvidia_service import NvidiaService, NvidiaStatus
 from services.ollama_service import OllamaService, OllamaStatus
 from services.prompt_parser import PromptAnalysis, PromptParser
 from utils.helpers import sanitize_id
@@ -21,17 +22,19 @@ class GenerationResult:
     nodes: list[DiagramNode]
     edges: list[DiagramEdge]
     analysis: PromptAnalysis
-    engine_used: str  # "local_llm" or "rule_based"
+    engine_used: str  # "nvidia_api", "local_llm", or "rule_based"
     model_name: str
     ollama_status: OllamaStatus
     pipeline_steps: list[str] = field(default_factory=list)
+    fallback_warning: str = ""
 
 
 class AIService:
-    """Coordinates optional local Ollama LLM with deterministic rule-based fallback."""
+    """Coordinates Rule-Based default engine with optional NVIDIA API (BYOK) and local Ollama LLM."""
 
     def __init__(self, ollama_url: str = "http://localhost:11434") -> None:
         self.ollama = OllamaService(base_url=ollama_url)
+        self.nvidia = NvidiaService()
         self.parser = PromptParser()
         self.extractor = EntityExtractor()
 
@@ -39,14 +42,19 @@ class AIService:
         """Check local Ollama status without requiring any external API keys."""
         return self.ollama.detect_status(preferred_model=preferred_model)
 
+    def get_nvidia_status(self) -> NvidiaStatus:
+        """Check whether NVIDIA_API_KEY is configured in environment without exposing it."""
+        return self.nvidia.get_status()
+
     def generate_structure(
         self,
         prompt: str,
         *,
         diagram_type: str = "Auto-Detect",
         direction: str = "Auto",
-        engine_preference: str = "auto",
+        engine_preference: str = "rule_based",
         preferred_model: str = "auto",
+        nvidia_api_key: str | None = None,
     ) -> GenerationResult:
         """Run Prompt Understanding, Type Detection, Entity & Relationship Extraction."""
         pipeline_steps = [
@@ -56,11 +64,51 @@ class AIService:
         analysis = self.parser.parse(prompt)
         resolved_type = analysis.detected_type if diagram_type == "Auto-Detect" else diagram_type
         resolved_dir = analysis.recommended_direction if direction == "Auto" else direction
+        fallback_warning = ""
+
+        if engine_preference == "nvidia_api":
+            ollama_status = OllamaStatus(
+                installed=False,
+                running=False,
+                status_label="NVIDIA AI Engine Selected",
+                detail="Optional NVIDIA API (BYOK) selected.",
+            )
+            nv_data, nv_warn = self.nvidia.generate_structure(
+                prompt=analysis.cleaned_prompt,
+                diagram_type=resolved_type,
+                direction=resolved_dir,
+                session_key=nvidia_api_key,
+            )
+            if nv_data:
+                nodes, edges, title = self._normalize_llm_payload(nv_data, resolved_type)
+                if len(nodes) >= 2:
+                    pipeline_steps.extend(
+                        [
+                            f"NVIDIA AI Engine ({self.nvidia.model_name})",
+                            "Diagram Structure Generation",
+                        ]
+                    )
+                    return GenerationResult(
+                        title=title,
+                        diagram_type=resolved_type,
+                        direction=resolved_dir,
+                        nodes=nodes,
+                        edges=edges,
+                        analysis=analysis,
+                        engine_used="nvidia_api",
+                        model_name=self.nvidia.model_name,
+                        ollama_status=ollama_status,
+                        pipeline_steps=pipeline_steps,
+                    )
+                fallback_warning = "NVIDIA API returned fewer than 2 nodes. Automatically fell back to the Rule-Based Engine."
+            else:
+                fallback_warning = nv_warn or "NVIDIA API unavailable. Automatically fell back to the Rule-Based Engine."
+            pipeline_steps.append("Automatic Fallback to Rule-Based Engine")
 
         use_llm_pref = engine_preference in ("auto", "local_llm")
         if use_llm_pref:
             ollama_status = self.ollama.detect_status(preferred_model=preferred_model)
-        else:
+        elif engine_preference != "nvidia_api":
             ollama_status = OllamaStatus(
                 installed=False,
                 running=False,
@@ -103,7 +151,7 @@ class AIService:
                         pipeline_steps=pipeline_steps,
                     )
 
-        # Deterministic rule-based generation fallback
+        # Deterministic rule-based generation default / fallback
         nodes, edges, title = self.extractor.extract(analysis, target_type=resolved_type)
         pipeline_steps.extend(
             [
@@ -123,6 +171,7 @@ class AIService:
             model_name="Rule-Based Structural Engine",
             ollama_status=ollama_status,
             pipeline_steps=pipeline_steps,
+            fallback_warning=fallback_warning,
         )
 
     @staticmethod

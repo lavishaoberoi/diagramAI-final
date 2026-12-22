@@ -24,6 +24,7 @@ export function StudioPage({
   themes,
   examplePrompts,
   settings,
+  nvidiaApiKey,
   uiTheme,
   projectId,
   projectName,
@@ -141,16 +142,23 @@ export function StudioPage({
         diagram_type: selectedDiagramType,
         direction: selectedDiagramType === "Auto-Detect" ? "Auto" : (currentDiagram?.direction || settings?.default_direction || "TD"),
         theme: diagramTheme,
-        engine_preference: settings?.engine_preference || "auto",
+        engine_preference: settings?.engine_preference || "rule_based",
         preferred_model: settings?.preferred_model || "auto",
+        nvidia_api_key: settings?.engine_preference === "nvidia_api" ? nvidiaApiKey : undefined,
       });
       const diag = res.diagram;
       onUpdateDiagram(diag, { suggestName: projectName === "Untitled Diagram" || !projectName ? diag.title : projectName });
       setSelectedNodeId(null);
-      const engineNote = diag.engine_used === "local_llm"
-        ? `Local LLM (${diag.model_name})`
-        : "Rule-Based Structural Engine";
-      addToast(`Generated ${diag.diagram_type} via ${engineNote}.`, "success");
+      if (diag.fallback_warning) {
+        addToast(diag.fallback_warning, "warning");
+      } else {
+        const engineNote = diag.engine_used === "nvidia_api"
+          ? `NVIDIA AI Engine (${diag.model_name})`
+          : diag.engine_used === "local_llm"
+          ? `Local LLM (${diag.model_name})`
+          : "Rule-Based Structural Engine";
+        addToast(`Generated ${diag.diagram_type} via ${engineNote}.`, "success");
+      }
     } catch (err) {
       addToast(err.message, "error");
     } finally {
@@ -521,6 +529,9 @@ export function StudioPage({
               h("div", { className: "metric-value" }, (currentDiagram.edges || []).length)
             )
           ),
+
+          currentDiagram.fallback_warning &&
+            h("div", { className: "alert alert-warning" }, currentDiagram.fallback_warning),
 
           currentDiagram.validation_warnings?.length > 0
             ? h("div", { className: "alert alert-warning" }, `Validation notes: ${currentDiagram.validation_warnings.join(" | ")}`)

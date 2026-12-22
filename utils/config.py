@@ -11,6 +11,27 @@ APP_SUBTITLE = "AI-Powered Diagram Generator for Academic Research"
 APP_VERSION = "2.0.0"
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _load_dotenv_file(env_path: Path) -> None:
+    """Load simple KEY=VALUE pairs from an optional local .env file into os.environ."""
+    if not env_path.is_file():
+        return
+    try:
+        for raw_ln in env_path.read_text(encoding="utf-8").splitlines():
+            ln = raw_ln.strip()
+            if not ln or ln.startswith("#") or "=" not in ln:
+                continue
+            key, val = ln.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and key not in os.environ and val:
+                os.environ[key] = val
+    except OSError:
+        pass
+
+
+_load_dotenv_file(BASE_DIR / ".env")
 _IS_SERVERLESS_OR_RO = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")) or not os.access(BASE_DIR, os.W_OK)
 _RUNTIME_ROOT = Path(tempfile.gettempdir()) / "diagramai" if _IS_SERVERLESS_OR_RO else BASE_DIR
 DATA_DIR = _RUNTIME_ROOT / "data"

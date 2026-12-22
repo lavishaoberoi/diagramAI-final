@@ -19,6 +19,14 @@ function App() {
   const [uiTheme, setUiTheme] = useState("Light");
   const [settings, setSettings] = useState({});
   const [ollamaStatus, setOllamaStatus] = useState({});
+  const [nvidiaStatus, setNvidiaStatus] = useState({ env_key_configured: false });
+  const [nvidiaApiKey, setNvidiaApiKey] = useState(() => {
+    try {
+      return window.sessionStorage.getItem("diagramai_nvidia_key") || "";
+    } catch {
+      return "";
+    }
+  });
   const [compilerStatus, setCompilerStatus] = useState({});
   const [recentProjects, setRecentProjects] = useState([]);
   const [recentExports, setRecentExports] = useState([]);
@@ -59,6 +67,7 @@ function App() {
         setUiTheme(data.settings.ui_theme || "Light");
         setDiagramTheme(data.settings.diagram_theme || "Academic Slate");
         setOllamaStatus(data.ollama_status || {});
+        setNvidiaStatus(data.nvidia_status || { env_key_configured: false });
         setCompilerStatus(data.compiler_status || {});
         setRecentProjects(data.recent_projects || []);
         setRecentExports(data.recent_exports || []);
@@ -145,10 +154,21 @@ function App() {
     }
   };
 
+  const handleChangeNvidiaApiKey = (val) => {
+    setNvidiaApiKey(val);
+    try {
+      if (val) window.sessionStorage.setItem("diagramai_nvidia_key", val);
+      else window.sessionStorage.removeItem("diagramai_nvidia_key");
+    } catch {
+      // ignore sessionStorage errors
+    }
+  };
+
   const handleRefreshEngine = async () => {
     try {
       const res = await api.refreshEngine();
       setOllamaStatus(res.ollama_status || {});
+      if (res.nvidia_status) setNvidiaStatus(res.nvidia_status);
       setCompilerStatus(res.compiler_status || {});
       addToast(`Engine status refreshed: ${res.ollama_status?.status_label || "Checked"}`, "info");
     } catch (err) {
@@ -206,7 +226,10 @@ function App() {
       recentProjects,
       onOpenProject: handleOpenProject,
       recentExports,
+      settings,
       ollamaStatus,
+      nvidiaStatus,
+      nvidiaApiKey,
       currentDiagram,
       onRefreshEngine: handleRefreshEngine,
     }),
@@ -222,6 +245,7 @@ function App() {
           themes: bootData.themes,
           examplePrompts: bootData.example_prompts,
           settings,
+          nvidiaApiKey,
           uiTheme,
           projectId: currentProjectId,
           projectName,
@@ -298,6 +322,9 @@ function App() {
           themes: bootData.themes,
           directions: bootData.directions,
           ollamaStatus,
+          nvidiaStatus,
+          nvidiaApiKey,
+          onChangeNvidiaApiKey: handleChangeNvidiaApiKey,
           onSettingsSaved: (newSettings, newOllama, newCompiler) => {
             setSettings(newSettings);
             setUiTheme(newSettings.ui_theme);

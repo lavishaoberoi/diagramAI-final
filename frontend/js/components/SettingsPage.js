@@ -5,9 +5,10 @@ import { h } from "../utils.js";
 const { useEffect, useState } = window.React;
 
 const PREF_LABELS = {
+  rule_based: "Rule-Based Engine (Default)",
+  nvidia_api: "NVIDIA AI Engine (Optional)",
   auto: "Auto (Use Local Ollama if running, else Rule-Based Engine)",
   local_llm: "Prefer Local LLM (falls back to Rule-Based if unavailable)",
-  rule_based: "Rule-Based Structural Engine Only (Offline Deterministic)",
 };
 
 export function SettingsPage({
@@ -15,6 +16,9 @@ export function SettingsPage({
   themes,
   directions,
   ollamaStatus,
+  nvidiaStatus,
+  nvidiaApiKey,
+  onChangeNvidiaApiKey,
   onSettingsSaved,
   onRefreshEngine,
   addToast,
@@ -49,7 +53,7 @@ export function SettingsPage({
       { className: "card" },
       h("h2", { style: { margin: "0 0 8px 0" } }, "⚙️ Settings & Local AI Engines"),
       h("div", { className: "alert alert-info", style: { marginBottom: 0 } },
-        "DiagramAI operates 100% locally on localhost and never asks for or uses any API keys (OpenAI, Gemini, Claude, or IBM watsonx credentials are never required)."
+        "DiagramAI uses the offline Rule-Based Engine by default with zero API key requirements. Optionally, you can bring your own NVIDIA API key (stored only in this browser session) or connect a local Ollama instance."
       )
     ),
 
@@ -129,17 +133,39 @@ export function SettingsPage({
       h(
         "div",
         { className: "card", style: { display: "flex", flexDirection: "column", gap: "14px" } },
-        h("h3", { className: "card-title" }, "Local AI Engine (Optional Ollama)"),
+        h("h3", { className: "card-title" }, "AI Engine & Optional NVIDIA BYOK"),
         h("div", null,
           h("label", { className: "label" }, "Generation Mode"),
           h(
             "select",
             {
               className: "select",
-              value: form.engine_preference,
+              value: form.engine_preference || "rule_based",
               onChange: (e) => setForm((f) => ({ ...f, engine_preference: e.target.value })),
             },
             Object.entries(PREF_LABELS).map(([k, lbl]) => h("option", { key: k, value: k }, lbl))
+          )
+        ),
+        h("div", null,
+          h("label", { className: "label" }, "NVIDIA API Key (Optional BYOK)"),
+          h("input", {
+            type: "password",
+            className: "input",
+            autoComplete: "off",
+            placeholder: "nvapi-... (stored in current browser session only)",
+            value: nvidiaApiKey || "",
+            onChange: (e) => onChangeNvidiaApiKey?.(e.target.value),
+          }),
+          nvidiaStatus?.env_key_configured &&
+            h(
+              "div",
+              { style: { fontSize: "0.75rem", color: "var(--success)", marginTop: "4px", fontWeight: 600 } },
+              "✓ NVIDIA_API_KEY environment variable detected on server (used if session key is blank)."
+            ),
+          h(
+            "div",
+            { style: { fontSize: "0.76rem", color: "var(--text-muted)", marginTop: "6px", lineHeight: 1.4 } },
+            "Optional. Prompts sent to the NVIDIA API leave your device—keep the Rule-Based Engine active for confidential or unpublished research."
           )
         ),
         h("div", null,

@@ -30,8 +30,9 @@ class DiagramGenerator:
         diagram_type: str = "Auto-Detect",
         direction: str = "Auto",
         theme: str = "Academic Slate",
-        engine_preference: str = "auto",
+        engine_preference: str = "rule_based",
         preferred_model: str = "auto",
+        nvidia_api_key: str | None = None,
         visualization_mode: str = "exploration",
         er_notation: str = "crows_foot",
     ) -> DiagramModel:
@@ -42,6 +43,7 @@ class DiagramGenerator:
             direction=direction,
             engine_preference=engine_preference,
             preferred_model=preferred_model,
+            nvidia_api_key=nvidia_api_key,
         )
 
         diagram = DiagramModel(
@@ -57,6 +59,7 @@ class DiagramGenerator:
             pipeline_steps=list(gen_result.pipeline_steps),
             visualization_mode=visualization_mode,
             er_notation=er_notation,
+            fallback_warning=gen_result.fallback_warning,
         )
         return self.compile_artifacts(diagram, theme=theme)
 

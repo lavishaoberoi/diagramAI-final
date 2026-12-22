@@ -19,16 +19,30 @@ export function Sidebar({
   recentProjects,
   onOpenProject,
   recentExports,
+  settings,
   ollamaStatus,
+  nvidiaStatus,
+  nvidiaApiKey,
   currentDiagram,
   onRefreshEngine,
 }) {
   const nextTheme = uiTheme === "Light" ? "Dark" : "Light";
 
+  const hasNvidiaKey = Boolean((nvidiaApiKey || "").trim() || nvidiaStatus?.env_key_configured);
+  const nvidiaSelectedAndReady = settings?.engine_preference === "nvidia_api" && hasNvidiaKey && !currentDiagram?.fallback_warning;
+
   let engineBadge;
-  if (currentDiagram && currentDiagram.engine_used === "local_llm") {
+  if (currentDiagram && currentDiagram.engine_used === "nvidia_api") {
+    engineBadge = h("span", { className: "badge badge-llm" }, "● NVIDIA AI Engine Active");
+  } else if (currentDiagram && currentDiagram.engine_used === "local_llm") {
     engineBadge = h("span", { className: "badge badge-llm" }, `● Local LLM (${currentDiagram.model_name})`);
-  } else if (ollamaStatus?.running && ollamaStatus?.models?.length > 0) {
+  } else if (!currentDiagram && nvidiaSelectedAndReady) {
+    engineBadge = h("span", { className: "badge badge-llm" }, "● NVIDIA AI Engine Active");
+  } else if (
+    (settings?.engine_preference === "auto" || settings?.engine_preference === "local_llm") &&
+    ollamaStatus?.running &&
+    ollamaStatus?.models?.length > 0
+  ) {
     engineBadge = h("span", { className: "badge badge-llm" }, `● Local LLM Ready (${ollamaStatus.models.length})`);
   } else {
     engineBadge = h("span", { className: "badge badge-rule" }, "● Rule-Based Engine Active");

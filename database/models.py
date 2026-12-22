@@ -89,6 +89,7 @@ class DiagramModel:
     visualization_mode: str = "exploration"  # "academic" or "exploration"
     er_notation: str = "crows_foot"  # "chen" or "crows_foot"
     export_notes: list[str] = field(default_factory=list)
+    fallback_warning: str = ""
 
     def to_structure_dict(self) -> dict[str, Any]:
         return {
@@ -141,7 +142,7 @@ class AppSettings:
     default_direction: str = "TD"
     ollama_url: str = "http://localhost:11434"
     preferred_model: str = "auto"
-    engine_preference: str = "auto"  # auto, local_llm, rule_based
+    engine_preference: str = "rule_based"  # rule_based (default), nvidia_api, auto, local_llm
     export_dpi: int = 220
     transparent_export: bool = False
     manual_compiler_path: str = ""

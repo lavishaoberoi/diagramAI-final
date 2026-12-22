@@ -20,6 +20,7 @@ from services.compilation_service import CompilationService
 from services.diagram_generator import DiagramGenerator
 from services.export_service import ExportService
 from services.layout_service import DiagramLayout, LayoutService
+from services.nvidia_service import NvidiaService
 from services.ollama_service import OllamaService
 from services.prompt_parser import PromptParser
 from services.template_service import get_templates, instantiate_template
@@ -129,6 +130,7 @@ def _serialize_diagram(diagram: DiagramModel, theme: str = "Academic Slate") -> 
         "visualization_mode": diagram.visualization_mode,
         "er_notation": diagram.er_notation,
         "export_notes": list(diagram.export_notes),
+        "fallback_warning": diagram.fallback_warning,
         "theme": theme,
         "layout": _serialize_layout(layout),
     }
@@ -258,6 +260,7 @@ def api_bootstrap() -> Any:
             "example_prompts": EXAMPLE_PROMPTS,
             "settings": asdict(settings),
             "ollama_status": asdict(ollama_status),
+            "nvidia_status": asdict(NvidiaService().get_status()),
             "compiler_status": compiler_payload,
             "recent_projects": recent_projects,
             "recent_exports": recent_exports,
@@ -302,6 +305,7 @@ def api_generate() -> Any:
     theme = str(body.get("theme") or settings.diagram_theme)
     engine_pref = str(body.get("engine_preference") or settings.engine_preference)
     pref_model = str(body.get("preferred_model") or settings.preferred_model)
+    nvidia_api_key = str(body.get("nvidia_api_key") or "").strip() or None
 
     generator = DiagramGenerator(ollama_url=settings.ollama_url)
     diagram = generator.generate_from_prompt(
@@ -311,6 +315,7 @@ def api_generate() -> Any:
         theme=theme,
         engine_preference=engine_pref,
         preferred_model=pref_model,
+        nvidia_api_key=nvidia_api_key,
     )
     return jsonify({"diagram": _serialize_diagram(diagram, theme=theme)})
 
@@ -789,6 +794,7 @@ def api_refresh_engine() -> Any:
     return jsonify(
         {
             "ollama_status": asdict(ollama_status),
+            "nvidia_status": asdict(NvidiaService().get_status()),
             "compiler_status": {
                 **asdict(compiler_status),
                 "install_instructions": compilation_service.get_install_instructions(compiler_status.os_platform),

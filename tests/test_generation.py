@@ -113,6 +113,68 @@ Visual Style:
                 src = node_map[e.source]
                 self.assertEqual(src.role, "decision", f"Conditional edge '{e.label}' attached to non-decision node '{src.label}'")
 
+    def test_default_rule_based_and_nvidia_byok_fallback(self) -> None:
+        from unittest.mock import patch
+        from database.models import AppSettings
+        from services.nvidia_service import NvidiaService
+
+        self.assertEqual(AppSettings().engine_preference, "rule_based")
+
+        # Missing key falls back cleanly to rule_based with warning
+        with patch.dict("os.environ", {"NVIDIA_API_KEY": ""}, clear=False):
+            diag = self.generator.generate_from_prompt(
+                "Create a flowchart for student admission",
+                engine_preference="nvidia_api",
+                nvidia_api_key="",
+            )
+            self.assertEqual(diag.engine_used, "rule_based")
+            self.assertIn("Rule-Based Engine", diag.fallback_warning)
+            self.assertGreaterEqual(len(diag.nodes), 3)
+
+        # Invalid key (HTTP 401) falls back cleanly to rule_based with warning
+        class _Resp401:
+            status_code = 401
+
+        with patch("services.nvidia_service.requests.post", return_value=_Resp401()):
+            diag = self.generator.generate_from_prompt(
+                "Create a flowchart for student admission",
+                engine_preference="nvidia_api",
+                nvidia_api_key="nvapi-invalid-test",
+            )
+            self.assertEqual(diag.engine_used, "rule_based")
+            self.assertIn("rejected", diag.fallback_warning.lower())
+
+        # Valid NVIDIA response uses nvidia_api engine
+        class _Resp200:
+            status_code = 200
+
+            @staticmethod
+            def json() -> dict:
+                return {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": '{"title":"Admission","diagram_type":"Flowchart","direction":"TD","nodes":[{"id":"N1","label":"Apply","shape":"round","role":"terminal"},{"id":"N2","label":"Enroll","shape":"round","role":"terminal"}],"edges":[{"source":"N1","target":"N2","label":"next","style":"solid"}]}'
+                            }
+                        }
+                    ]
+                }
+
+        with patch("services.nvidia_service.requests.post", return_value=_Resp200()):
+            diag = self.generator.generate_from_prompt(
+                "Create a flowchart for student admission",
+                engine_preference="nvidia_api",
+                nvidia_api_key="nvapi-valid-test",
+            )
+            self.assertEqual(diag.engine_used, "nvidia_api")
+            self.assertEqual(diag.fallback_warning, "")
+
+        # Status never exposes key value
+        with patch.dict("os.environ", {"NVIDIA_API_KEY": "nvapi-secret-value"}, clear=False):
+            st = NvidiaService().get_status()
+            self.assertTrue(st.env_key_configured)
+            self.assertNotIn("nvapi-secret-value", str(st))
+
 
 if __name__ == "__main__":
     unittest.main()
